@@ -15,9 +15,23 @@
 
 ---
 
-> **🧪 Tested only on Google WiFi AC-1304 (Gale) running OpenWrt 25.12.5. Other devices and firmware versions are unverified.**
+> **🧪 Firmware tested on Google WiFi AC-1304 (Gale), OpenWrt 25.12.5. Theme + Tools additionally user-tested on ZTE MF269, OpenWrt 24.10.5. These are separate installation targets; other devices/releases are unverified.**
 
 RayWRT is a dark green LuCI theme, live dashboard, and router tools package, with Windows and Android companions. Created by [Heygoodbye](https://github.com/Heygoodbye), it uses real router data and keeps native OpenWrt administration accessible.
+
+## 🎨 Install Theme + Tools without flashing
+
+**[Download Theme + Tools 1.1.0](https://github.com/Heygoodbye/RayWRT/releases/tag/theme-v1.1.0)** · [English install guide](portable/MF269.md) · [راهنمای فارسی](portable/FA.md)
+
+| Installation | Tested device / OpenWrt | Status |
+| --- | --- | --- |
+| Existing RayWRT firmware image | Google WiFi AC-1304 (Gale) / 25.12.5 | Existing firmware target; clean-sysupgrade acceptance remains pending |
+| Theme + Tools overlay | ZTE MF269 / 24.10.5 (`qualcommax/ipq807x`) | User-confirmed theme, Home/Tools, Wi-Fi/LTE Internet and Terminal |
+| Other models/releases | — | Not verified; not accepted by the MF269 installer |
+
+The theme archive installs on existing OpenWrt without a sysupgrade or reboot. Back up first, transfer the `.tar.gz` to `/tmp`, extract it and run `sh install.sh`; the guides include exact SCP/SSH commands and rollback. It preserves current network, Wi-Fi/LTE and VPN configuration. **Never flash the Gale image onto MF269.**
+
+Passwall automatic installation is disabled in the MF269 theme release; compatible third-party packages must be installed separately. Controlled traffic accuracy, MF269 Iran Direct/WireGuard, terminal security and rollback acceptance remain unverified. Companion apps still require RayWRT firmware and reject theme-only installations. Existing preview installs cannot be upgraded in place with this installer. [Bilingual theme release notes](RELEASE_NOTES_THEME_v1.1.0.md).
 
 ## 🆕 What’s new in v1.1
 
