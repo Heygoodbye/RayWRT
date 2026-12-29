@@ -1,0 +1,34 @@
+#!/bin/sh
+# Refresh DNS only for the selected tunnel's stalled, keepalive-enabled peers.
+set -u
+iface=$(uci -q get raywrt.wireguard_split.interface) || exit 0
+case "$iface" in ''|*[!A-Za-z0-9_-]*) exit 0;; esac
+[ "$(uci -q get "network.$iface.proto")" = wireguard ] || exit 0
+wan=$(uci -q get raywrt.wireguard_split.wan_interface || echo wan)
+case "$wan" in ''|*[!A-Za-z0-9_-]*) exit 0;; esac
+status=$(ubus call "network.interface.$wan" status) || exit 0
+[ "$(printf %s "$status" | jsonfilter -e '@.up')" = true ] || exit 0
+dev=$(printf %s "$status" | jsonfilter -e '@.l3_device')
+gw=$(printf %s "$status" | jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop' | head -n1)
+case "$dev" in ''|*[!A-Za-z0-9_.:-]*) exit 0;; esac
+now=$(date +%s)
+uci show network | sed -n "s/^\(network\.[^.]*\)=wireguard_${iface}$/\1/p" | while read -r peer; do
+ key=$(uci -q get "$peer.public_key") || continue
+ last=$(wg show "$iface" latest-handshakes | awk -v k="$key" '$1==k{print $2}')
+ case "$last" in ''|*[!0-9]*) continue;; esac
+ [ "$((now-last))" -gt 180 ] || continue
+ keep=$(uci -q get "$peer.persistent_keepalive" || echo 0)
+ case "$keep" in ''|*[!0-9]*|0) continue;; esac
+ host=$(uci -q get "$peer.endpoint_host") || continue
+ port=$(uci -q get "$peer.endpoint_port") || continue
+ case "$host" in ''|*[!A-Za-z0-9.-]*) continue;; esac
+ case "$port" in ''|*[!0-9]*) continue;; esac
+ [ "$port" -gt 0 ] && [ "$port" -le 65535 ] || continue
+ address=$(timeout 8 nslookup -type=A "$host" 2>/dev/null | awk '/^Address: /{x=$2;n=split(x,a,".");ok=(n==4);for(i=1;i<=n;i++)if(a[i]!~/^[0-9]+$/||a[i]>255)ok=0;if(ok){print x;exit}}')
+ [ -n "$address" ] || continue
+ current=$(wg show "$iface" endpoints | awk -v k="$key" '$1==k{print $2}')
+ [ "$current" != "$address:$port" ] || continue
+ if [ -n "$gw" ]; then ip -4 route replace "$address/32" via "$gw" dev "$dev" metric 100 || continue
+ else ip -4 route replace "$address/32" dev "$dev" metric 100 || continue; fi
+ wg set "$iface" peer "$key" endpoint "$address:$port" && logger -t raywrt-wireguard 'Refreshed stalled peer endpoint from configured DNS hostname.'
+done

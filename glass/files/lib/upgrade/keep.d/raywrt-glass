@@ -1,0 +1,2 @@
+/etc/raywrt/
+/etc/nftables.d/20-raywrt-device-block.nft

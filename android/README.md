@@ -1,11 +1,17 @@
-[Download from GitHub Releases](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.0.0)
+# RayWRT 1.2 for Android
 
-# RayWRT v1 for Android
+Install `RayWRT-v1.2-Android-universal.apk` on Android 8 or newer. It has the same package name and signing key as version 1.1, so it installs as an update.
 
-RayWRT is a native Android companion for OpenWrt by [Heygoodbye](https://github.com/Heygoodbye). Install `releases/RayWRT-v1-Android-universal.apk` on Android 8 or newer. It uses the existing RayWRT package and signing key; internal version code 21 allows an update over the previous test APK.
+What it does:
 
-Connect over SSH on port 22 with a router IP or hostname, username, and password. Confirm the router's SSH fingerprint. Passwords are not saved or backed up. The app reads real UCI and ubus state.
+- **Home**: country, flag, IP and ping of the current connection, live download and upload speed, CPU, memory, temperature, uptime and data used per day.
+- **VPN**: choose one VPN or OFF, add WireGuard, AmneziaWG and OpenVPN files, pick normal WireGuard or AWG Auto, Iran direct routing with your own exceptions, check which way a site goes, and Passwall 2 nodes and subscriptions. Needs RayWRT Glass 1.2 or newer on the router.
+- **Wi-Fi**: name, password, security and on/off for each band.
+- **Devices**: who is online, signal, data used today, and pausing internet for one device.
+- **Tools**: ping to 15 game servers, restarts, router password, system log and the web panel.
 
-Features: Passwall 2 control, node selection, node-link and subscription import, manual subscription update, eligible node deletion, and LuCI shortcut; WireGuard interface status and connect/disconnect, client `.conf` import with `wan` firewall assignment, and automatic interface selection and enabling of RayWRT Iran Direct routing on Connect, with coordinated switching and Disconnect; ping test of 15 EU gaming servers with latency, loss, replies, and per-server details; 2.4/5 GHz Wi-Fi state, radio controls, SSID and password editing; confirmed router reboot.
+It is available in English and Persian, light and dark. Connect with the router's address, SSH username and password (port 22), and check the fingerprint the first time. The password is kept in memory while the app is open so it can reconnect, and is never saved. The app only works with RayWRT firmware.
 
-The app has a dark responsive interface, status heartbeat, and GitHub author link. The SSH connection indicator does not test Internet access or WireGuard peer handshakes. The APK is universal across supported processor architectures.
+The interface is shared by both apps and lives in [`app/ui`](../app/ui). `node app/dev/check.mjs` checks it, and `node app/dev/server.mjs root@192.168.1.1` shows it in a browser, read-only.
+
+Build: `./android/build.ps1`. Add `-Debug` for a build that can be inspected; do not share that one.

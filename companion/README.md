@@ -1,11 +1,19 @@
-[Download from GitHub Releases](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.0.0)
+# RayWRT 1.2 for Windows
 
-# RayWRT v1 for Windows
+Install `RayWRT-v1.2-Windows-x64-Setup.exe`, or run `RayWRT.exe` directly. .NET is included. Windows 11 already has the WebView2 runtime the app needs; on Windows 10 the app links to it if it is missing.
 
-RayWRT is a portable OpenWrt companion by [Heygoodbye](https://github.com/Heygoodbye). Extract the ZIP and run `RayWRT.exe`, or use `RayWRT-v1-Windows-x64-Setup.exe` for a per-user installation with `uninstall.exe`. The portable app includes .NET and does not need a separate runtime.
+What it does:
 
-Connect using your router IP or hostname, SSH username, and password. Confirm the router's SSH fingerprint on first connection. The password is not saved. The app needs SSH on port 22 and sufficient router permissions; it reads real UCI and ubus state rather than sample data.
+- **Home**: country, flag, IP and ping of the current connection, live download and upload speed, CPU, memory, temperature, uptime and data used per day.
+- **VPN**: choose one VPN or OFF, add WireGuard, AmneziaWG and OpenVPN files, pick normal WireGuard or AWG Auto, Iran direct routing with your own exceptions, check which way a site goes, and Passwall 2 nodes and subscriptions. Needs RayWRT Glass 1.2 or newer on the router.
+- **Wi-Fi**: name, password, security and on/off for each band.
+- **Devices**: who is online, signal, data used today, and pausing internet for one device.
+- **Tools**: ping to 15 game servers, restarts, router password, system log and the web panel.
 
-Features: Passwall 2 enable/disable, node selection, node-link and subscription import, manual subscription updates, eligible node deletion, and LuCI shortcut; WireGuard interface status and connect/disconnect, client `.conf` import with `wan` firewall assignment, and automatic interface selection and enabling of RayWRT Iran Direct routing on Connect, with coordinated switching and Disconnect; ping test across 15 EU gaming servers; 2.4/5 GHz Wi-Fi status, radio control, SSID and password changes; and confirmed router reboot.
+It is available in English and Persian, light and dark. Connect with the router's address, SSH username and password (port 22), and check the fingerprint the first time. The password is kept in memory while the app is open so it can reconnect, and is never saved. The app only works with RayWRT firmware.
 
-The dark borderless window has rounded corners, a draggable title bar, hidden scrollbar, status heartbeat, and scalable layout. The footer links to the author's GitHub. The connection indicator reflects the SSH session; WireGuard Connected means the router interface is up, not that a peer handshake was recently verified.
+Settings are kept in `%LOCALAPPDATA%\RayWRT`. Fingerprints saved by version 1.1 next to the program are still read.
+
+The interface is shared by both apps and lives in [`app/ui`](../app/ui). `node app/dev/check.mjs` checks it, and `node app/dev/server.mjs root@192.168.1.1` shows it in a browser, read-only.
+
+Build: `dotnet publish companion/RayWRT.Companion.csproj -c Release -o companion/releases/final-v1.2-release`, then `makensis companion/installer/RayWRT.nsi`.

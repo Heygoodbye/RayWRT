@@ -1,0 +1,126 @@
+#!/bin/sh
+# Forwarded WAN byte counters by current client IP; persistent identity is MAC.
+set -u
+umask 077
+db=/etc/raywrt-device-usage.csv
+meta_db=/etc/raywrt-device-meta.csv
+totals=/tmp/raywrt-device-usage-today.csv
+meta=/tmp/raywrt-device-meta.csv
+map=/tmp/raywrt-device-map.csv
+stamp=/tmp/raywrt-device-usage-stamp
+table=raywrt_device_usage
+day=$(date +%F)
+last_save=$(cat "$stamp" 2>/dev/null || date +%s)
+
+setting() { uci -q get "raywrt.usage.$1" 2>/dev/null || echo "$2"; }
+valid_mac() { [ "${#1}" -eq 17 ] || return 1; case "$1" in *[!0-9a-fA-F:]*|'') return 1;; esac; [ "$(printf %s "$1" | tr -cd ':' | wc -c)" -eq 5 ]; }
+valid_ip() { case "$1" in ''|*[!0-9a-fA-F:.]*) return 1;; esac; case "$1" in *.*) [ "$2" = 4 ];; *:*) [ "$2" = 6 ];; *) return 1;; esac; }
+load_today() {
+  if [ ! -f "$totals" ]; then
+    if [ -f "$db" ]; then awk -F, -v d="$day" '$1==d {print $2","$3","$4}' "$db" >"$totals"; else : >"$totals"; fi
+  fi
+  [ -f "$meta" ] || { [ ! -f "$meta_db" ] || cp "$meta_db" "$meta"; [ -f "$meta" ] || : >"$meta"; }
+}
+discover() {
+  : >"$map.raw"
+  for family in 4 6; do
+    ip "-$family" neigh show dev br-lan 2>/dev/null | awk -v f="$family" '{for(i=1;i<=NF;i++)if($i=="lladdr"){print f","$1","$(i+1)",,LAN";break}}' >>"$map.raw"
+  done
+  if [ -f /tmp/dhcp.leases ]; then awk 'NF>=4 {print "4,"$3","$2","$4",LAN"}' /tmp/dhcp.leases >>"$map.raw"; fi
+  awk -F, '{key=$1","$2;mac=toupper($3);if(!seen[key]++) {f[key]=$1;ip[key]=$2;m[key]=mac;order[++n]=key};if($4!="")name[mac]=$4}
+    END {for(i=1;i<=n;i++){k=order[i];x=m[k];host=name[x];gsub(/[^A-Za-z0-9._-]/,"_",host);print f[k]","ip[k]","x","host",LAN"}}' "$map.raw" >"$map.named"
+  : >"$map.wifi"
+  iw dev 2>/dev/null | awk '$1=="Interface"{print $2}' | while read -r iface; do iw dev "$iface" station dump 2>/dev/null | awk '$1=="Station"{print toupper($2)}'; done | sort -u >"$map.wifi"
+  : >"$map"
+  while IFS=, read -r family addr mac host connection; do
+    valid_mac "$mac" && valid_ip "$addr" "$family" || continue
+    case "$addr" in fe80:*|FE80:*) continue;; esac
+    grep -Fqx "$mac" "$map.wifi" && connection=Wi-Fi
+    printf '%s,%s,%s,%s,%s\n' "$family" "$addr" "$(printf %s "$mac" | tr '[:lower:]' '[:upper:]')" "$host" "$connection" >>"$map"
+  done <"$map.named"
+  now=$(date +%s)
+  awk -F, -v t="$now" 'FILENAME==ARGV[1] {old[$1]=$0;next}
+    {m=$3;host=$4;if(host==""&&old[m]!=""){split(old[m],a,",");host=a[2]};if(!(m in fresh)||$1==4)fresh[m]=m","host","$2","$5","t}
+    END {for(m in old)if(!(m in fresh))print old[m];for(m in fresh)print fresh[m]}' "$meta" "$map" >"$meta.new"
+  mv -f "$meta.new" "$meta"
+}
+# Four fixed rules feed per-address set counters. The cost per packet is one
+# hash lookup, however many devices there are; it used to be a rule per address.
+install_rules() {
+  nft list set inet "$table" up4 >/dev/null 2>&1 && return 0
+  nft -f - <<EOF
+add table inet $table
+delete table inet $table
+table inet $table {
+  set up4 { type ipv4_addr; size 2048; flags dynamic; counter; }
+  set down4 { type ipv4_addr; size 2048; flags dynamic; counter; }
+  set up6 { type ipv6_addr; size 4096; flags dynamic; counter; }
+  set down6 { type ipv6_addr; size 4096; flags dynamic; counter; }
+  chain forward {
+    type filter hook forward priority 1; policy accept;
+    iifname "br-lan" oifname != "br-lan" meta nfproto ipv4 add @up4 { ip saddr }
+    iifname != "br-lan" oifname "br-lan" meta nfproto ipv4 add @down4 { ip daddr }
+    iifname "br-lan" oifname != "br-lan" meta nfproto ipv6 add @up6 { ip6 saddr }
+    iifname != "br-lan" oifname "br-lan" meta nfproto ipv6 add @down6 { ip6 daddr }
+  }
+}
+EOF
+}
+# "reset" reads and zeroes the counters in one step, so no bytes are lost.
+# Bytes from an address without a known MAC wait in $map.pending.
+capture() {
+  nft list set inet "$table" up4 >/dev/null 2>&1 || return 0
+  for name in up4 down4 up6 down6; do
+    nft reset set inet "$table" "$name" 2>/dev/null | tr ',{' '\n\n' | awk -v d="${name%?}" '$2=="counter" && $5=="bytes" && $6+0>0 {print $1","(d=="down"?$6+0",0":"0,"$6+0)}'
+  done >"$map.delta"
+  [ -f "$map" ] || : >"$map"; [ -f "$map.pending" ] || : >"$map.pending"
+  awk -F, -v pending="$map.pending.new" '
+    FILENAME==ARGV[1] {mac[$2]=$3;next}
+    FILENAME==ARGV[2] {if(NF>=3&&$1!=""){d[$1]+=$2;u[$1]+=$3};next}
+    ($1 in mac) {d[mac[$1]]+=$2;u[mac[$1]]+=$3;next}
+    {pd[$1]+=$2;pu[$1]+=$3}
+    END {for(m in d)printf "%s,%.0f,%.0f\n",m,d[m],u[m];printf "" >pending;for(a in pd)if(++n<=200)printf "%s,%.0f,%.0f\n",a,pd[a],pu[a] >pending}
+  ' "$map" "$totals" "$map.pending" "$map.delta" >"$totals.new"
+  mv -f "$map.pending.new" "$map.pending"
+  mv -f "$totals.new" "$totals"
+  # Drop idle addresses once in a while so rotating IPv6 addresses cannot fill the sets.
+  rounds=$((rounds + 1))
+  if [ "$rounds" -ge 120 ]; then
+    rounds=0
+    for name in up4 down4 up6 down6; do nft flush set inet "$table" "$name" 2>/dev/null || true; done
+  fi
+}
+rounds=0
+flush() {
+  retention=$(setting retention 30)
+  case "$retention" in 1|3|7|14|30|60|90|180|365|never) ;; *) retention=30;; esac
+  { [ ! -f "$db" ] || awk -F, -v d="$day" '$1!=d && NF==4{print}' "$db"; awk -F, -v d="$day" 'NF==3{print d","$1","$2","$3}' "$totals"; } >"$db.new"
+  if [ "$retention" != never ]; then
+    cut -d, -f1 "$db.new" | sort -u | tail -n "$retention" >"$map.keep"
+    awk -F, 'FILENAME==ARGV[1]{keep[$1]=1;next} ($1 in keep){print}' "$map.keep" "$db.new" >"$db.trim"
+    mv -f "$db.trim" "$db.new"
+  fi
+  chmod 600 "$db.new"; mv -f "$db.new" "$db"
+  awk -F, 'FILENAME==ARGV[1]{keep[$2]=1;next} FILENAME==ARGV[2]{keep[$1]=1;next} ($1 in keep){print}' "$db" "$totals" "$meta" >"$meta_db.new"
+  chmod 600 "$meta_db.new"; mv -f "$meta_db.new" "$meta_db"
+  cp "$meta_db" "$meta"
+  last_save=$(date +%s); echo "$last_save" >"$stamp"
+}
+stop() { capture; flush; nft delete table inet "$table" >/dev/null 2>&1 || true; exit 0; }
+trap stop TERM INT
+load_today
+while :; do
+  if [ "$(setting enabled 1)" = 1 ]; then
+    today=$(date +%F)
+    if [ "$today" != "$day" ]; then capture; flush; day=$today; : >"$totals"; fi
+    discover
+    install_rules
+    capture
+    now=$(date +%s); interval=$(setting save_minutes 30)
+    case "$interval" in 15|30|60) ;; *) interval=30;; esac
+    [ "$now" -lt "$((last_save + interval * 60))" ] || flush
+  else
+    nft delete table inet "$table" >/dev/null 2>&1 || true
+  fi
+  sleep 30 & wait $!
+done

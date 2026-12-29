@@ -7,11 +7,11 @@ if(Test-Path $key){throw 'Previous test installation exists; inspect before runn
 $p=Start-Process -FilePath $setup -ArgumentList @('/S',('/D='+$testRoot)) -WindowStyle Hidden -PassThru
 $p.WaitForExit();if($p.ExitCode -ne 0){throw 'Installer failed.'}
 $exe=Join-Path $testRoot 'RayWRT.exe'
-if((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $workspace 'companion/releases/final-v1.0.0/RayWRT.exe')).Hash){throw 'Installed app hash mismatch.'}
+if((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $workspace 'companion/releases/final-v1.2-release/RayWRT.exe')).Hash){throw 'Installed app hash mismatch.'}
 $uninstall=Join-Path $testRoot 'uninstall.exe'
 if(!(Test-Path $uninstall)){throw 'Uninstaller missing.'}
 $entry=Get-ItemProperty $key
-if($entry.DisplayVersion -ne '1.0.0' -or $entry.UninstallString -notlike '*uninstall.exe*'){throw 'Installed Apps registration failed.'}
+if($entry.DisplayVersion -ne '1.2' -or $entry.UninstallString -notlike '*uninstall.exe*'){throw 'Installed Apps registration failed.'}
 $shortcut=Join-Path ([Environment]::GetFolderPath('Programs')) 'RayWRT-Installer-Test/RayWRT.lnk'
 if(!(Test-Path $shortcut)){throw 'Start menu shortcut missing.'}
 $wsh=New-Object -ComObject WScript.Shell

@@ -1,0 +1,36 @@
+{% const boardinfo = ubus.call('system', 'board') ?? {};
+   http.prepare_content('text/html; charset=UTF-8'); -%}
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}" data-darkmode="true">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+ <meta name="darkreader-lock">
+ <script>(function(){var m=matchMedia('(prefers-color-scheme:dark)'),f=function(){var t=null;try{t=localStorage.getItem('raywrt-theme')}catch(e){}document.documentElement.setAttribute('data-darkmode',String(t?t==='dark':m.matches))};f();m.addEventListener('change',f);window.rwTheme=f})()</script>
+ <title>{{ striptags(`${boardinfo.hostname ?? 'OpenWrt'}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
+ <link rel="stylesheet" href="/luci-static/raywrt/base.css?v=1.1.0">
+ <link rel="stylesheet" href="{{ media }}/glass.css?v=1.0.0">
+ <link rel="icon" href="{{ media }}/logo.svg" sizes="any">
+ {% if (dispatched?.css): %}<link rel="stylesheet" href="{{ resource }}/{{ dispatched.css }}">{% endif %}
+ {% if (css): %}<style>{{ css }}</style>{% endif %}
+ <script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
+ <script src="{{ resource }}/cbi.js?v=1.1.0"></script>
+</head>
+<body class="lang_{{ dispatcher.lang }}" data-page="{{ entityencode(join('-', length(ctx.request_path) ? ctx.request_path : ctx.path), true) }}">
+{% if (!blank_page): %}
+ <header class="rw-sidebar">
+  <div class="rw-brand-row"><a class="rw-brand" href="{{ dispatcher.build_url('admin/raywrt') }}"><img class="rw-mark" src="{{ media }}/logo.svg" alt="" width="44" height="44"><span class="rw-brand-text"><strong>RayWRT</strong><small>Powered by OpenWrt</small></span></a></div>
+  <div class="rw-primary" aria-label="RayWRT home">
+   <a aria-label="Home" href="{{ dispatcher.build_url('admin/raywrt') }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.500 10.500 8.500-7 8.500 7V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1z"/></svg><b>Home</b></a>
+  </div>
+  <div class="rw-nav-heading">OPENWRT</div>
+  <nav aria-label="LuCI navigation"><ul id="modemenu" style="display:none"></ul><ul id="topmenu" style="display:none"></ul></nav>
+  <div class="rw-sidebar-footer"><div class="rw-version"><span>{{ version.distname }} {{ version.distversion }}</span><span>RayWRT Glass 1.2</span><a class="rw-project-link" href="https://github.com/Heygoodbye/RayWRT" target="_blank" rel="noopener noreferrer">github.com/Heygoodbye/RayWRT ↗</a></div><button class="rw-collapse-toggle" type="button" aria-label="Collapse navigation" aria-expanded="true"><span aria-hidden="true">⇤</span><b>Collapse sidebar</b></button></div>
+ </header>
+ <div class="rw-shell">
+  <div class="rw-topbar"><label class="rw-search-wrap"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></svg><input id="rw-search" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"><kbd>Ctrl K</kbd></label><div id="rw-search-results" role="listbox" hidden></div><button class="rw-iconbtn" id="rw-theme" type="button" aria-label="Switch light or dark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button><a class="rw-iconbtn" href="{{ dispatcher.build_url('admin/logout') }}" aria-label="Log out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h9"/></svg></a></div>
+  <main id="maincontent" class="container">
+  {% if (boardinfo.rootfs_type == 'initramfs'): %}<div class="alert-message warning"><h4>{{ _('System running in recovery (initramfs) mode.') }}</h4></div>{% endif %}
+  <noscript><div class="alert-message warning">{{ _('JavaScript required!') }}</div></noscript>
+  <div id="tabmenu" style="display:none"></div>
+{% endif %}

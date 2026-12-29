@@ -7,15 +7,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <PublishSingleFile>true</PublishSingleFile>
+    <DebugType>none</DebugType>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <ApplicationIcon>Assets/RayWRT.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.3</Version>
-    <AssemblyVersion>1.0.3.0</AssemblyVersion>
-    <FileVersion>1.0.3.0</FileVersion>
+    <Version>1.2.0</Version>
+    <AssemblyVersion>1.2.0.0</AssemblyVersion>
+    <FileVersion>1.2.0.0</FileVersion>
     <Authors>Heygoodbye</Authors>
     <Company>Heygoodbye</Company>
     <Product>RayWRT</Product>
@@ -24,19 +26,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="diagnostics.sh" LogicalName="RayWRT.Diagnostics" />
-    <EmbeddedResource Include="node-import.lua" LogicalName="RayWRT.NodeImport" />
-    <EmbeddedResource Include="wireguard-control.sh" LogicalName="RayWRT.WireGuardControl" />
+    <EmbeddedResource Include="..\app\ui\**" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Remove="releases\**;portable*\**" />
     <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
   </ItemGroup>
 
 </Project>
-
-
-
-
-
-
-
-
-

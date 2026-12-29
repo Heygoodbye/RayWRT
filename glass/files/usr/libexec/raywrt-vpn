@@ -1,0 +1,441 @@
+#!/bin/sh
+# Keeps the user's VPN configs and runs exactly one of them, or none.
+#   off              no VPN
+#   if:NAME          a WireGuard/AmneziaWG interface already in OpenWrt
+#   cfg:ID           an added config, run as the interface "rwvpn", or through
+#                    AWG Auto when a plain WireGuard config is set to that.
+#                    OpenVPN configs run in the service raywrt-openvpn.
+#   dev:NAME         a tunnel another program runs (OpenVPN); only watched
+#   passwall2        Passwall 2
+set -u
+umask 077
+
+LIB=/etc/raywrt/vpn
+UPLOAD=/tmp/raywrt-vpn-upload.conf
+SPLIT=/usr/libexec/raywrt-wireguard-split
+AWG_CTL=/usr/bin/awg-auto-ctl
+AWG_STATE=/tmp/awg-auto.state
+AWG_LOG=/tmp/awg-auto.log
+AWG_PROFILES=/etc/awg-auto-profiles.json
+AWG_CONFIG=/etc/awg-auto-config.json
+NATIVE=rwvpn
+OVPN=rwovpn
+OVPN_RUN=/etc/raywrt/openvpn.conf
+OVPN_INIT=/etc/init.d/raywrt-openvpn
+
+setting() { uci -q get "raywrt.$1" 2>/dev/null || printf '%s' "$2"; }
+valid_id() { case "$1" in ''|*[!a-zA-Z0-9_-]*) return 1;; esac; }
+meta() { sed -n "$2p" "$LIB/$1.meta" 2>/dev/null; }
+wan() { setting wireguard_split.wan_interface wan; }
+
+# wireguard, wireguard-auto (disguised by AWG Auto) or amneziawg
+kind() {
+  k=$(meta "$1" 1)
+  [ "$k" != wireguard ] || [ "$(meta "$1" 3)" = plain ] || k=wireguard-auto
+  echo "$k"
+}
+
+active() {
+  now=$(setting vpn.active '')
+  if [ -z "$now" ]; then
+    # Never chosen here yet: report the tunnel routing already uses.
+    id=$(setting wireguard_split.interface '')
+    case "$(uci -q get "network.$id.proto")" in
+      wireguard|amneziawg) now=off; [ "$(uci -q get "network.$id.disabled")" = 1 ] || now=if:$id;;
+      *) now=off;;
+    esac
+  fi
+  echo "$now"
+}
+
+interfaces() {
+  uci -q show network | sed -n "s/^network\.\([A-Za-z0-9_-]*\)=interface$/\1/p" | while read -r id; do
+    [ "$id" != "$NATIVE" ] || continue
+    case "$(uci -q get "network.$id.proto")" in wireguard|amneziawg) echo "$id";; esac
+  done
+}
+
+list() {
+  echo "active=$(active)"
+  echo "engine=$(sed -n 's/^STATE=//p' "$AWG_STATE" 2>/dev/null)"
+  [ -x "$AWG_CTL" ] && echo 'amnezia=yes' || echo 'amnezia=no'
+  [ -x /usr/sbin/openvpn ] && echo 'openvpn=yes' || echo 'openvpn=no'
+  for id in $(interfaces); do echo "vpn=if:$id,$(uci -q get "network.$id.proto"),$id"; done
+  for f in "$LIB"/*.meta; do
+    [ -f "$f" ] || continue
+    id=$(basename "$f" .meta); echo "vpn=cfg:$id,$(kind "$id"),$(meta "$id" 2)"
+  done
+  $SPLIT tunnels 2>/dev/null | sed -n 's/^tunnel=//p' | while IFS=, read -r id kind _; do
+    case "$kind" in openvpn) [ "$id" = "$OVPN" ] || echo "vpn=dev:$id,openvpn,$id";; passwall2) echo 'vpn=passwall2,passwall2,Passwall 2';; esac
+  done
+}
+
+# Accept only the keys we use, with strict values. PostUp and similar lines,
+# which could run commands, never reach the router's configuration.
+parse() {
+  awk '
+    function bad(m) { if(!err) { err=1; print m > "/dev/stderr" } }
+    function key44(v) { return length(v)==44 && v ~ /^[A-Za-z0-9+\/]+=$/ }
+    function ip4(v, a, n, o, i) {
+      n=split(v,a,"/"); if(n>2 || (n==2 && (a[2] !~ /^[0-9]+$/ || a[2]+0>32))) return 0
+      if(split(a[1],o,".")!=4) return 0
+      for(i=1;i<=4;i++) if(o[i] !~ /^[0-9]+$/ || o[i]+0>255) return 0
+      return 1
+    }
+    { sub(/\r$/,""); sub(/^\357\273\277/,""); gsub(/^[ \t]+|[ \t]+$/,"") }
+    /^[#;]/ || $0=="" { next }
+    tolower($0)=="[interface]" { sec="i"; next }
+    tolower($0)=="[peer]" { sec="p"; if(++peers>1) bad("This config has more than one peer; only one server per config is supported."); next }
+    {
+      p=index($0,"="); if(!p) { bad("This is not a WireGuard or AmneziaWG config."); next }
+      k=tolower(substr($0,1,p-1)); v=substr($0,p+1); gsub(/^[ \t]+|[ \t]+$/,"",k); gsub(/^[ \t]+|[ \t]+$/,"",v)
+      if(k=="privatekey" && sec=="i") { if(key44(v)) o["PrivateKey"]=v; else bad("The private key is not valid.") }
+      else if(k=="address" && sec=="i") {
+        n=split(v,a,",")
+        for(i=1;i<=n;i++) { gsub(/[ \t]/,"",a[i]); if(a[i] ~ /:/) continue; if(ip4(a[i])) o["Address"]=o["Address"] (o["Address"]?", ":"") a[i]; else bad("The address is not valid.") }
+      }
+      else if(k=="mtu" && sec=="i") { if(v ~ /^[0-9]+$/ && v+0>=576 && v+0<=1500) o["MTU"]=v }
+      else if(k ~ /^(jc|jmin|jmax|s[1-4])$/ && sec=="i") { if(v ~ /^[0-9]+$/ && v+0<=65535) { x=toupper(substr(k,1,1)) substr(k,2); o[x]=v; awg=1 } else bad("The value of " k " is not valid.") }
+      else if(k ~ /^h[1-4]$/ && sec=="i") { if(v ~ /^[0-9]+(-[0-9]+)?$/) { o[toupper(k)]=v; awg=1 } else bad("The value of " k " is not valid.") }
+      else if(k ~ /^i[1-5]$/ && sec=="i") { if(v=="") next; if(v ~ /^[<>A-Za-z0-9 ]+$/) { o[toupper(k)]=v; awg=1 } else bad("The value of " k " is not valid.") }
+      else if(k ~ /^(headerprotectionkey|contentpaddingaddition|randomtrailers)$/) bad("This AmneziaWG config uses " k ", which is not supported here.")
+      else if(k=="publickey" && sec=="p") { if(key44(v)) o["PublicKey"]=v; else bad("The public key is not valid.") }
+      else if(k=="presharedkey" && sec=="p") { if(key44(v)) o["PresharedKey"]=v; else bad("The preshared key is not valid.") }
+      else if(k=="endpoint" && sec=="p") { if(v ~ /^[A-Za-z0-9.-]+:[0-9]+$/ && v !~ /^-/) o["Endpoint"]=v; else bad("The server address must be a name or IPv4 address with a port.") }
+      else if(k=="allowedips" && sec=="p") { gsub(/[ \t]/,"",v); if(("," v ",") ~ /,0\.0\.0\.0\/0,/) full=1 }
+    }
+    END {
+      if(err) exit 1
+      if(!o["PrivateKey"] || !o["PublicKey"] || !o["Endpoint"] || !o["Address"]) { print "The config is incomplete. It needs PrivateKey, Address, PublicKey and Endpoint." > "/dev/stderr"; exit 1 }
+      if(!full) { print "This config does not carry all traffic. AllowedIPs must include 0.0.0.0/0." > "/dev/stderr"; exit 1 }
+      print "# " (awg ? "amneziawg" : "wireguard")
+      print "[Interface]"; n=split("PrivateKey Address MTU Jc Jmin Jmax S1 S2 S3 S4 H1 H2 H3 H4 I1 I2 I3 I4 I5",f," ")
+      for(i=1;i<=n;i++) if(o[f[i]]!="") print f[i] " = " o[f[i]]
+      print "[Peer]"; n=split("PublicKey PresharedKey Endpoint",f," ")
+      for(i=1;i<=n;i++) if(o[f[i]]!="") print f[i] " = " o[f[i]]
+      print "AllowedIPs = 0.0.0.0/0"; print "PersistentKeepalive = 25"
+    }' "$1"
+}
+
+is_openvpn() { tr -d '\r' <"$1" | grep -qiE '^[[:space:]]*(client|remote[[:space:]].*|<ca>|<connection>)[[:space:]]*$'; }
+
+# Same idea for OpenVPN: known options are copied, everything else is dropped.
+# Scripts, plugins, log files and routes of the file or server are never used.
+parse_openvpn() { # FILE AUTHFILE
+  : >"$2"
+  awk -v authfile="$2" '
+    function bad(m) { if(!err) { err=1; print m > "/dev/stderr" } }
+    function protocol(p) { p=tolower(p); if(p ~ /^udp[46]?$/) return "udp4"; if(p ~ /^tcp[46]?(-client)?$/) return "tcp4-client"; bad("The protocol in this config is not supported."); return "" }
+    function remote(h, p, t) {
+      if(h ~ /:/) return
+      if(h !~ /^[A-Za-z0-9][A-Za-z0-9.-]*$/ || p !~ /^[0-9]*$/) { bad("The server address must be a name or IPv4 address with a port."); return }
+      rh[++rn]=h; rp[rn]=p; rt[rn]=t
+    }
+    { sub(/\r$/,""); sub(/^\357\273\277/,"") }
+    block!="" {
+      line=$0; gsub(/^[ \t]+|[ \t]+$/,"",line)
+      if(tolower(line)=="</" block ">") {
+        if(block=="auth-user-pass") { if(an!=2) bad("The username or password is missing.") }
+        else body=body "</" block ">\n"
+        block=""; next
+      }
+      if(block=="auth-user-pass") { if(++an<=2) { if($0=="") bad("The username or password is missing."); print $0 > authfile; auth=2 } next }
+      if(line ~ /ENCRYPTED/ && block=="key") bad("The key in this file has its own passphrase, which is not supported.")
+      if(line ~ /^</) bad("This OpenVPN file is damaged.")
+      body=body line "\n"; next
+    }
+    { gsub(/^[ \t]+|[ \t]+$/,"") }
+    /^[#;]/ || $0=="" { next }
+    /^</ {
+      t=tolower($0); gsub(/[<>]/,"",t)
+      if(t=="connection") { inside=1; ch=""; cp=""; ct=""; next }
+      if(t=="/connection") { inside=0; if(ch!="") remote(ch,cp,ct); next }
+      if(t !~ /^(ca|cert|key|tls-auth|tls-crypt|tls-crypt-v2|extra-certs|peer-fingerprint|auth-user-pass)$/) { bad("This OpenVPN file has a part that is not supported: " t); next }
+      block=t; have[t]=1; if(t!="auth-user-pass") body=body "<" t ">\n"; next
+    }
+    {
+      k=tolower($1); v=$0; sub(/^[^ \t]+[ \t]*/,"",v); sub(/[ \t]+[#;].*$/,"",v)
+      if(k=="remote") { if(inside) { ch=$2; if($3!="") cp=$3; if($4!="") ct=protocol($4) } else remote($2,$3,$4==""?"":protocol($4)) }
+      else if(k=="port" || k=="rport") { if($2 !~ /^[0-9]+$/) bad("The port is not valid."); else if(inside) cp=$2; else port=$2 }
+      else if(k=="proto") { if(inside) ct=protocol($2); else proto=protocol($2) }
+      else if(k=="dev" || k=="dev-type") { if(tolower($2) ~ /^tap/) bad("This file is for a TAP bridge. Only normal TUN configs are supported.") }
+      else if(k=="auth-user-pass") auth=auth?auth:1
+      else if(k ~ /^(ca|cert|key|tls-auth|tls-crypt|tls-crypt-v2|pkcs12|extra-certs)$/) { if(tolower($2)!="[inline]") bad("This config needs a separate file (" $2 "). Use a file that has the certificates inside it.") }
+      else if(k=="secret") bad("Static key configs are not supported.")
+      else if(k=="askpass") bad("The key in this file has its own passphrase, which is not supported.")
+      else if(k=="cipher") cipher=toupper($2)
+      else if(k=="data-ciphers" || k=="ncp-ciphers") ciphers=$2
+      else if(k ~ /^(auth|key-direction|remote-cert-tls|remote-cert-eku|verify-x509-name|tls-version-min|tls-version-max|tls-cipher|tls-ciphersuites|tls-groups|tls-cert-profile|compress|comp-lzo|allow-compression|reneg-sec|reneg-bytes|tun-mtu|mssfix|fragment|sndbuf|rcvbuf|remote-random|explicit-exit-notify|server-poll-timeout|connect-timeout|hand-window|push-peer-info|peer-fingerprint)$/) {
+        if(v ~ /[^A-Za-z0-9 ._:,=@+*\/"'"'"'-]/) bad("The value of " k " is not valid."); else out=out k (v==""?"":" " v) "\n"
+      }
+    }
+    END {
+      if(!err && block!="") bad("This OpenVPN file is not complete.")
+      if(!err && !rn) bad("This config has no server that can be reached over IPv4.")
+      if(!err && !have["ca"] && !have["peer-fingerprint"] && out !~ /peer-fingerprint/) bad("This config has no server certificate (CA) inside it.")
+      if(!err && (have["cert"]!=have["key"])) bad("This config has only half of its certificate and key.")
+      if(!err && auth==1) bad("This VPN needs a username and password. Enter them with the config.")
+      if(!err && !auth && !have["cert"]) bad("This config has no login: no certificate and no username.")
+      if(cipher!="" && cipher !~ /^[A-Z0-9-]+$/ || ciphers !~ /^[A-Za-z0-9:?-]*$/) bad("The cipher is not valid.")
+      if(err) exit 1
+      print "# openvpn"
+      print "client\ndev rwovpn\ndev-type tun\nnobind\npersist-key\nscript-security 1\nverb 3\nauth-nocache"
+      print "resolv-retry infinite\nconnect-retry 2 30\nauth-retry nointeract\nping 10\nping-restart 60"
+      print "pull-filter ignore \"route \"\npull-filter ignore \"route-ipv6\"\npull-filter ignore \"ifconfig-ipv6\"\npull-filter ignore \"redirect-gateway\"\npull-filter ignore \"redirect-private\"\npull-filter ignore \"dhcp-option\"\npull-filter ignore \"dns\"\npull-filter ignore \"block-\"\nredirect-gateway def1"
+      print "proto " (proto?proto:"udp4")
+      for(i=1;i<=rn;i++) print "remote " rh[i] " " (rp[i]!=""?rp[i]:port!=""?port:1194) (rt[i]!=""?" " rt[i]:"")
+      if(ciphers!="") print "data-ciphers " ciphers
+      if(cipher!="") print "data-ciphers-fallback " cipher
+      if(auth) print "auth-user-pass " "@AUTH@"
+      printf "%s%s", out, body
+    }' "$1"
+}
+
+save() { # NAME FILE plain|auto
+  name=$(printf '%s' "$1" | tr -cd 'A-Za-z0-9 ._-' | cut -c1-40 | sed 's/^[ .-]*//; s/ *$//')
+  mkdir -p "$LIB" || return 1
+  id="v$(date +%s)$$"
+  if is_openvpn "$2"; then
+    parse_openvpn "$2" "$LIB/$id.auth" >"$LIB/$id.new" || { rm -f "$LIB/$id.new" "$LIB/$id.auth"; return 2; }
+    [ -s "$LIB/$id.auth" ] || rm -f "$LIB/$id.auth"
+    sed -i "s#@AUTH@#$LIB/$id.auth#" "$LIB/$id.new"
+  else
+    parse "$2" >"$LIB/$id.new" || { rm -f "$LIB/$id.new"; return 2; }
+  fi
+  [ -n "$name" ] || name=$(sed -n 's/^Endpoint = \(.*\):[0-9]*$/\1/p; s/^remote \([^ ]*\) .*/\1/p' "$LIB/$id.new" | head -n 1)
+  if for f in "$LIB"/*.meta; do sed -n 2p "$f" 2>/dev/null; done | grep -Fxq "$name"; then rm -f "$LIB/$id.new" "$LIB/$id.auth"; echo "There is already a VPN called '$name'." >&2; return 2; fi
+  mv "$LIB/$id.new" "$LIB/$id.conf" || return 1
+  printf '%s\n%s\n%s\n' "$(sed -n '1s/^# //p' "$LIB/$id.conf")" "$name" "$3" >"$LIB/$id.meta"
+}
+
+add() { # NAME plain|auto
+  case "${2:-}" in plain|auto) ;; *) echo 'Choose how this VPN should connect.' >&2; return 2;; esac
+  [ -f "$UPLOAD" ] && [ ! -L "$UPLOAD" ] || { echo 'No config was received.' >&2; return 2; }
+  if [ "$(wc -c <"$UPLOAD")" -gt 60000 ]; then rm -f "$UPLOAD"; echo 'That file is too large to be a VPN config.' >&2; return 2; fi
+  save "${1:-}" "$UPLOAD" "$2"; rc=$?
+  rm -f "$UPLOAD"
+  [ "$rc" -ne 0 ] || echo "Added '$name'."
+  return "$rc"
+}
+
+set_mode() { # cfg:ID plain|auto
+  id=${1#cfg:}
+  case "${2:-}" in plain|auto) ;; *) return 2;; esac
+  valid_id "$id" && [ "$(meta "$id" 1)" = wireguard ] || { echo 'Only plain WireGuard configs have this choice.' >&2; return 2; }
+  [ "$(active)" != "cfg:$id" ] || { echo 'This VPN is in use. Choose another one or OFF first.' >&2; return 2; }
+  name=$(meta "$id" 2)
+  printf 'wireguard\n%s\n%s\n' "$name" "$2" >"$LIB/$id.meta.new" && mv "$LIB/$id.meta.new" "$LIB/$id.meta" || return 1
+  if [ "$2" = plain ]; then echo "'$name' now connects as normal WireGuard."; else echo "'$name' now connects through AWG Auto."; fi
+}
+
+remove() {
+  id=${1#cfg:}
+  valid_id "$id" && [ -f "$LIB/$id.meta" ] || { echo 'That VPN no longer exists.' >&2; return 2; }
+  [ "$(active)" != "cfg:$id" ] || { echo 'This VPN is in use. Choose another one or OFF first.' >&2; return 2; }
+  name=$(meta "$id" 2); rm -f "$LIB/$id.conf" "$LIB/$id.meta" "$LIB/$id.auth"
+  echo "Deleted '$name'."
+}
+
+conf() { sed -n "s/^$2 = //p" "$LIB/$1.conf" | head -n 1; }
+
+known() {
+  case "$1" in
+    off) ;;
+    if:*) valid_id "${1#if:}" && interfaces | grep -Fxq "${1#if:}";;
+    cfg:*) valid_id "${1#cfg:}" && [ -f "$LIB/${1#cfg:}.conf" ];;
+    dev:*) valid_id "${1#dev:}" && list | grep -q "^vpn=$1,";;
+    passwall2) [ -d /usr/share/passwall2 ];;
+    *) return 1;;
+  esac
+}
+
+stop_all() {
+  for id in $(interfaces); do
+    [ "$(uci -q get "network.$id.disabled")" = 1 ] || { uci set "network.$id.disabled=1"; uci commit network; }
+    ifdown "$id" >/dev/null 2>&1
+  done
+  if [ -n "$(uci -q get "network.$NATIVE")" ]; then
+    ifdown "$NATIVE" >/dev/null 2>&1
+    uci -q delete "network.${NATIVE}_peer"; uci -q delete "network.$NATIVE"; uci commit network
+    ubus call network reload >/dev/null 2>&1
+  fi
+  if [ -e "$OVPN_RUN" ]; then
+    $OVPN_INIT stop >/dev/null 2>&1; $OVPN_INIT disable >/dev/null 2>&1; rm -f "$OVPN_RUN"
+    t=0; while ip link show "$OVPN" >/dev/null 2>&1 && [ "$t" -lt 10 ]; do sleep 1; t=$((t + 1)); done
+  fi
+  if [ -x "$AWG_CTL" ] && { [ -e /tmp/awg-auto.pid ] || ip link show awg0 >/dev/null 2>&1 || /etc/init.d/awg-auto enabled; }; then
+    $AWG_CTL autostart off >/dev/null 2>&1; $AWG_CTL stop >/dev/null 2>&1
+  fi
+  if [ "$(uci -q get 'passwall2.@global[0].enabled')" = 1 ]; then
+    uci set 'passwall2.@global[0].enabled=0'; uci commit passwall2; /etc/init.d/passwall2 stop >/dev/null 2>&1
+  fi
+  return 0
+}
+
+# Configs saved on the AWG Auto page would be lost when its list is replaced.
+import_awg() {
+  [ -s "$AWG_PROFILES" ] || return 0
+  n=$(jsonfilter -i "$AWG_PROFILES" -e '@.profiles[*].name' 2>/dev/null | wc -l); i=0
+  while [ "$i" -lt "$n" ]; do
+    jsonfilter -i "$AWG_PROFILES" -e "@.profiles[$i].conf" >"/tmp/raywrt-vpn-import.$$"
+    pub=$(sed -n 's/^[ \t]*PublicKey[ \t]*=[ \t]*//p' "/tmp/raywrt-vpn-import.$$" | tr -d '\r' | head -n 1)
+    if [ -n "$pub" ] && ! grep -Fxq "PublicKey = $pub" "$LIB"/*.conf 2>/dev/null; then
+      save "$(jsonfilter -i "$AWG_PROFILES" -e "@.profiles[$i].name")" "/tmp/raywrt-vpn-import.$$" auto 2>/dev/null && sleep 1
+    fi
+    i=$((i + 1))
+  done
+  rm -f "/tmp/raywrt-vpn-import.$$"
+}
+
+start_awg_auto() {
+  [ -x "$AWG_CTL" ] || { echo 'AWG Auto is not installed.' >&2; return 1; }
+  import_awg
+  RW_CONF="$LIB/$1.conf" RW_NAME="$(meta "$1" 2)" RW_P="$AWG_PROFILES" RW_C="$AWG_CONFIG" ucode -e '
+    let fs = require("fs");
+    fs.writefile(getenv("RW_P"), sprintf("%J\n", { profiles: [ { name: getenv("RW_NAME"), ip: "", conf: fs.readfile(getenv("RW_CONF")) } ] }));
+    let c = {}; try { c = json(fs.readfile(getenv("RW_C")) || "{}"); } catch (e) {}
+    c.mode = "full"; c.killswitch = "0"; c.auto_dns ??= "0";
+    fs.writefile(getenv("RW_C"), sprintf("%J\n", c));' || return 1
+  chmod 600 "$AWG_PROFILES" "$AWG_CONFIG"
+  [ "$(sed -n 's/^LAST_NAME=//p' /etc/awg-auto.last 2>/dev/null)" = "$(meta "$1" 2)" ] || rm -f /etc/awg-auto.last
+  $AWG_CTL autostart on >/dev/null 2>&1
+  $AWG_CTL start >/dev/null 2>&1
+  t=0; shown=
+  # Every port and disguise is tried once in about four minutes.
+  while [ "$t" -lt 240 ]; do
+    grep -q '^STATE=connected' "$AWG_STATE" 2>/dev/null && return 0
+    line=$(sed -n 's/.*trying .*| \([^|]*:[0-9]*\) | preset \([0-9]\).*/Trying \1, disguise \2/p' "$AWG_LOG" 2>/dev/null | tail -n 1)
+    [ "$line" = "$shown" ] || { shown=$line; echo "$line"; }
+    ! grep -q 'All profiles failed' "$AWG_LOG" 2>/dev/null || break
+    sleep 2; t=$((t + 2))
+  done
+  echo 'No port or disguise got through to this server.' >&2
+  return 1
+}
+
+# Same firewall zone as the internet connection: masquerading, no way in.
+wan_zone() { # network|device NAME
+  zone=$(uci -q show firewall | sed -n "s/^\(firewall\.[^.]*\)\.name='wan'$/\1/p" | head -n 1)
+  [ -n "$zone" ] || { echo 'The wan firewall zone was not found.' >&2; return 1; }
+  uci -q get "$zone.$1" | tr ' ' '\n' | grep -Fxq "$2" || { uci add_list "$zone.$1=$2"; uci commit firewall; }
+}
+
+start_openvpn() {
+  [ -x /usr/sbin/openvpn ] || { echo 'OpenVPN is not installed.' >&2; return 1; }
+  wan_zone device "$OVPN" || return 1
+  /etc/init.d/firewall reload >/dev/null 2>&1
+  cp "$LIB/$1.conf" "$OVPN_RUN" || return 1
+  mark="raywrt-start-$1-$(date +%s)"; logger -t openvpn "$mark"
+  $OVPN_INIT enable >/dev/null 2>&1; $OVPN_INIT start >/dev/null 2>&1
+  t=0; why=
+  while [ "$t" -lt 60 ]; do
+    $SPLIT ensure "$OVPN" >/dev/null 2>&1 && return 0
+    why=$(logread -e openvpn 2>/dev/null | awk -v m="$mark" 'f; index($0, m) { f=1 }' | sed -n \
+      -e 's/.*AUTH_FAILED.*/The server refused the username or password./p' \
+      -e 's/.*Options error: \(.*\)/OpenVPN: \1/p' \
+      -e 's/.*VERIFY ERROR.*/The server certificate does not match this config./p' \
+      -e 's/.*Cannot resolve host address.*/The server name could not be found./p' \
+      -e 's/.*TLS key negotiation failed.*/The server does not answer. It may be blocked or offline./p' | tail -n 1)
+    case "$why" in *refused*|OpenVPN:*) break;; esac
+    sleep 2; t=$((t + 2))
+  done
+  echo "${why:-The server does not answer. It may be blocked or offline.}" >&2
+  return 1
+}
+
+start_native() {
+  c=$1
+  proto=$(meta "$c" 1); mtu=1280; [ "$proto" != wireguard ] || mtu=1420
+  [ "$proto" = wireguard ] || [ -f /lib/netifd/proto/amneziawg.sh ] || { echo 'AmneziaWG is not installed.' >&2; return 1; }
+  uci set "network.$NATIVE=interface"; uci set "network.$NATIVE.proto=$proto"; uci set "network.$NATIVE.disabled=0"
+  uci set "network.$NATIVE.private_key=$(conf "$c" PrivateKey)"
+  for a in $(conf "$c" Address | tr ',' ' '); do uci add_list "network.$NATIVE.addresses=$a"; done
+  m=$(conf "$c" MTU); uci set "network.$NATIVE.mtu=${m:-$mtu}"
+  for k in Jc Jmin Jmax S1 S2 S3 S4 H1 H2 H3 H4 I1 I2 I3 I4 I5; do
+    v=$(conf "$c" "$k"); [ -z "$v" ] || uci set "network.$NATIVE.awg_$(echo "$k" | tr 'A-Z' 'a-z')=$v"
+  done
+  e=$(conf "$c" Endpoint); p=${NATIVE}_peer
+  uci set "network.$p=${proto}_$NATIVE"
+  uci set "network.$p.public_key=$(conf "$c" PublicKey)"
+  v=$(conf "$c" PresharedKey); [ -z "$v" ] || uci set "network.$p.preshared_key=$v"
+  uci set "network.$p.endpoint_host=${e%:*}"; uci set "network.$p.endpoint_port=${e##*:}"
+  uci add_list "network.$p.allowed_ips=0.0.0.0/0"; uci set "network.$p.route_allowed_ips=1"; uci set "network.$p.persistent_keepalive=25"
+  uci commit network || return 1
+  wan_zone network "$NATIVE" || return 1
+  ubus call network reload >/dev/null 2>&1; sleep 1
+  $SPLIT ensure "$NATIVE" || return 1
+  /etc/init.d/firewall reload >/dev/null 2>&1
+}
+
+start_passwall() {
+  uci set 'passwall2.@global[0].enabled=1'; uci commit passwall2
+  /etc/init.d/passwall2 restart >/dev/null 2>&1
+  t=0
+  while [ "$t" -lt 40 ]; do
+    $SPLIT healthy passwall2 && break
+    sleep 2; t=$((t + 2))
+  done
+  # Its rules can be up while its server is dead, so load a real page as well.
+  for _ in 1 2 3; do
+    curl -s -o /dev/null --connect-timeout 5 --max-time 8 https://cp.cloudflare.com/generate_204 && $SPLIT healthy passwall2 && return 0
+    sleep 2
+  done
+  echo 'Passwall 2 did not connect. Choose a working node on its own page first.' >&2
+  return 1
+}
+
+start() {
+  case "$1" in
+    off) return 0;;
+    if:*) tunnel=${1#if:}; $SPLIT ensure "$tunnel" || return 1;;
+    cfg:*)
+      c=${1#cfg:}
+      case "$(kind "$c")" in
+        wireguard-auto) tunnel=awg0; start_awg_auto "$c" || return 1;;
+        openvpn) tunnel=$OVPN; start_openvpn "$c" || return 1;;
+        *) tunnel=$NATIVE; start_native "$c" || return 1;;
+      esac;;
+    dev:*) tunnel=${1#dev:}; $SPLIT ensure "$tunnel" || return 1;;
+    passwall2) tunnel=passwall2; start_passwall || return 1;;
+  esac
+  $SPLIT configure "$tunnel" "$(wan)" >/dev/null
+}
+
+remember() { uci set raywrt.vpn=vpn; uci set "raywrt.vpn.active=$1"; uci commit raywrt; }
+title() { case "$1" in off) echo OFF;; cfg:*) meta "${1#cfg:}" 2;; passwall2) echo 'Passwall 2';; *) echo "${1#*:}";; esac; }
+
+activate() {
+  known "$1" || { echo 'That VPN no longer exists.' >&2; return 2; }
+  before=$(active)
+  echo "Switching to $(title "$1")…"
+  stop_all
+  if start "$1"; then
+    remember "$1"
+    $SPLIT apply >/dev/null 2>&1
+    if [ "$1" = off ]; then echo 'VPN is off. All traffic goes out directly.'; else echo "Connected with $(title "$1")."; fi
+    return 0
+  fi
+  stop_all
+  if [ "$before" = "$1" ] || [ "$before" = off ] || ! known "$before"; then
+    remember off; $SPLIT apply >/dev/null 2>&1
+    echo "$(title "$1") did not connect. VPN is off now." >&2
+  elif start "$before"; then
+    remember "$before"; $SPLIT apply >/dev/null 2>&1
+    echo "$(title "$1") did not connect, so $(title "$before") is back on." >&2
+  else
+    stop_all; remember off; $SPLIT apply >/dev/null 2>&1
+    echo "Neither $(title "$1") nor $(title "$before") connected. VPN is off now." >&2
+  fi
+  return 1
+}
+
+case "${1:-}" in
+  list) list ;;
+  label) now=$(active); [ "$now" = off ] || title "$now" ;;
+  add) add "${2:-}" "${3:-}" ;;
+  mode) set_mode "${2:-}" "${3:-}" ;;
+  delete) remove "${2:-}" ;;
+  known) known "${2:-}" ;;
+  activate) activate "${2:-}" 2>&1 ;;
+  *) echo 'Unsupported action' >&2; exit 2 ;;
+esac

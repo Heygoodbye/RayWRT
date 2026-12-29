@@ -1,0 +1,44 @@
+#!/bin/sh
+# Pauses internet access for single LAN devices, by MAC address.
+# The list lives in an nftables include, so it survives reboots and reloads.
+set -u
+umask 022
+FILE=/etc/nftables.d/20-raywrt-device-block.nft
+LOCK=/var/lock/raywrt-device-block
+
+blocked() { sed -n 's/^# mac \([0-9a-f:]*\)$/\1/p' "$FILE" 2>/dev/null; }
+
+write() { # MACS
+  if [ -z "$1" ]; then rm -f "$FILE"; return; fi
+  mkdir -p "$(dirname "$FILE")"
+  {
+    echo '# Written by raywrt-device-block; do not edit.'
+    for m in $1; do echo "# mac $m"; done
+    echo 'chain raywrt_device_block {'
+    echo '  type filter hook prerouting priority raw; policy accept;'
+    echo "  iifname \"br-lan\" ether saddr { $(echo $1 | sed 's/ /, /g') } fib daddr type != { local, multicast, broadcast } counter drop"
+    echo '}'
+  } >"$FILE.new" && mv -f "$FILE.new" "$FILE"
+}
+
+change() { # block|allow MAC
+  mac=$(printf '%s' "$2" | tr 'A-F' 'a-f')
+  echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || { echo 'That is not a device address.' >&2; return 2; }
+  exec 9>"$LOCK"; flock 9
+  before=$(blocked)
+  list=$(echo "$before" | grep -vFx "$mac")
+  [ "$1" != block ] || list="$list $mac"
+  write "$(echo $list)" || return 1
+  if ! fw4 -q check >/dev/null 2>&1 || ! fw4 -q reload >/dev/null 2>&1; then
+    write "$(echo $before)"; fw4 -q reload >/dev/null 2>&1
+    echo 'The firewall did not accept the change; nothing was changed.' >&2
+    return 1
+  fi
+  if [ "$1" = block ]; then echo 'Internet is paused for this device.'; else echo 'Internet is back on for this device.'; fi
+}
+
+case "${1:-}" in
+  list) blocked; exit 0 ;;
+  block|allow) change "$1" "${2:-}" ;;
+  *) echo 'Unsupported action' >&2; exit 2 ;;
+esac

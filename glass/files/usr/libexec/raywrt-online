@@ -1,0 +1,20 @@
+#!/bin/sh
+# Where the internet sees this router: country, public IPv4, and ping.
+# Country and IP come from Cloudflare, at most once a minute per route.
+set -u
+umask 077
+cache=/tmp/raywrt-online
+route=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+vpn=$(/usr/libexec/raywrt-vpn label 2>/dev/null)
+key="$route/$vpn"
+now=$(date +%s)
+{ read -r when; read -r saved; read -r country; read -r ip; } 2>/dev/null <"$cache" || when=0
+case "${when:-}" in ''|*[!0-9]*) when=0;; esac
+if [ "${saved:-}" != "$key" ] || [ "$((now - when))" -ge 60 ] || [ -z "${ip:-}" ]; then
+  trace=$(curl -4 -s --connect-timeout 4 --max-time 7 https://www.cloudflare.com/cdn-cgi/trace)
+  country=$(printf '%s\n' "$trace" | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p')
+  ip=$(printf '%s\n' "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
+  printf '%s\n%s\n%s\n%s\n' "$now" "$key" "$country" "$ip" >"$cache.$$" && mv -f "$cache.$$" "$cache"
+fi
+ms=$(ping -4 -c 1 -W 2 8.8.8.8 2>/dev/null | sed -n 's/.*time=\([0-9.]*\).*/\1/p' | head -n 1)
+printf 'country=%s\nip=%s\nping=%s\nvpn=%s\n' "$country" "$ip" "$ms" "$vpn"

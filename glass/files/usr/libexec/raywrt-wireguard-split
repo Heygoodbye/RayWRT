@@ -1,0 +1,718 @@
+#!/bin/sh
+# RayWRT IPv4 Iran split routing for WireGuard, AmneziaWG, OpenVPN and Passwall 2.
+# Passwall 2 settings are never changed; only its live nftables table gets a
+# bypass rule, and that rule is removed again when routing is switched off.
+set -u
+umask 077
+
+TABLE_NAME=raywrt_wg_split
+ROUTE_TABLE=52157
+RULE_PRIORITY=5215
+MARK=0x52570000
+MASK=0xffff0000
+DATA_DIR=/etc/raywrt
+IP_FILE=$DATA_DIR/iran-routed-ipv4.txt
+UPDATED_FILE=$DATA_DIR/iran-routed-ipv4.updated
+APPLIED_FILE=/tmp/raywrt-wg-split-applied
+SOURCE=https://raw.githubusercontent.com/farshidmousavii/iran-ip-ranges/main/dist/raw/ipv4.txt
+LOCK=/var/lock/raywrt-wg-split.flock
+DIRECT_FILE=$DATA_DIR/custom-direct-ipv4.txt
+VPN_FILE=$DATA_DIR/custom-vpn-ipv4.txt
+RETRY_FILE=/tmp/raywrt-wg-split-last-try
+handshake_key=
+handshake_peer=
+JOB_DIR=/tmp/raywrt-wg-split
+
+setting() { uci -q get "raywrt.wireguard_split.$1" 2>/dev/null || printf '%s' "$2"; }
+valid_id() { case "$1" in ''|*[!a-zA-Z0-9_-]*) return 1;; esac; }
+valid_device() { case "$1" in ''|*[!a-zA-Z0-9_.:-]*) return 1;; esac; }
+
+PSW='inet passwall2'
+PSW_CHAINS='dstnat mangle_prerouting mangle_output nat_output'
+PSW_TAG=raywrt-iran
+
+device_kind() {
+  if awg show interfaces 2>/dev/null | tr ' ' '\n' | grep -Fxq "$1"; then echo awg-device
+  elif [ -e "/sys/class/net/$1/tun_flags" ] || { [ "$1" = rwovpn ] && [ -e /sys/class/net/rwovpn ]; }; then echo openvpn
+  else return 1; fi
+}
+
+interface_device() { ubus call "network.interface.$1" status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null | head -n 1; }
+
+# wireguard, amneziawg: interfaces OpenWrt manages, which this script may start.
+# awg-device, openvpn: tunnels run by another program; only watched, never changed.
+tunnel_kind() {
+  valid_id "$1" || return 1
+  proto=$(uci -q get "network.$1.proto" 2>/dev/null)
+  case "$proto" in
+    wireguard|amneziawg|openvpn) echo "$proto"; return 0;;
+    '') [ "$1" != passwall2 ] || { [ -d /usr/share/passwall2 ] && echo passwall2; return; }; kind_dev=$1;;
+    *) kind_dev=$(interface_device "$1");;
+  esac
+  [ -z "$kind_dev" ] || ! device_kind "$kind_dev" || return 0
+  # Such a tunnel vanishes while it is stopped, so remember what it was.
+  [ "$1" = "$(setting interface '')" ] || return 1
+  case "$(setting kind '')" in awg-device) echo awg-device;; openvpn) echo openvpn;; *) return 1;; esac
+}
+
+managed_kind() { case "$1" in wireguard|amneziawg) return 0;; *) return 1;; esac; }
+wg_tool() { case "$(tunnel_kind "$1")" in amneziawg|awg-device) echo awg;; *) echo wg;; esac; }
+
+tunnel_device() {
+  if [ -n "$(uci -q get "network.$1.proto" 2>/dev/null)" ] && ! managed_kind "$(tunnel_kind "$1")"; then interface_device "$1"
+  else echo "$1"; fi
+}
+
+passwall_running() { nft list chain $PSW mangle_prerouting 2>/dev/null | grep -q 'jump PSW2_'; }
+
+tunnel_healthy() {
+  case "$(tunnel_kind "$1")" in
+    wireguard|amneziawg) vpn_has_handshake "$1";;
+    awg-device) awg show "$(tunnel_device "$1")" latest-handshakes 2>/dev/null | awk -v now="$(date +%s)" '$2>0 && now-$2<=300 {found=1} END {exit !found}';;
+    openvpn) [ "$(cat "/sys/class/net/$(tunnel_device "$1")/carrier" 2>/dev/null)" = 1 ];;
+    passwall2) passwall_running;;
+    *) return 1;;
+  esac
+}
+
+list_tunnels() {
+  seen=' '
+  chosen=$(setting interface '')
+  for id in $(uci -q show network | sed -n 's/^network\.\([A-Za-z0-9_-]*\)=interface$/\1/p') \
+    $(awg show interfaces 2>/dev/null) \
+    $(for f in /sys/class/net/*/tun_flags; do [ ! -e "$f" ] || basename "$(dirname "$f")"; done) \
+    passwall2 $chosen; do
+    case "$seen" in *" $id "*) continue;; esac
+    kind=$(tunnel_kind "$id") || continue
+    dev=$(tunnel_device "$id")
+    seen="$seen$id $dev "
+    ready=off; ! tunnel_healthy "$id" || ready=ready
+    printf 'tunnel=%s,%s,%s\n' "$id" "$kind" "$ready"
+  done
+}
+
+# Things outside this script that would quietly defeat Iran direct routing.
+warnings() {
+  found=
+  [ "$1" = passwall2 ] || ! passwall_running || found="$found passwall-running"
+  [ "$1" = passwall2 ] || [ "$(uci -q get firewall.awg_ks.target)" != REJECT ] || found="$found awg-killswitch"
+  if [ "$1" = passwall2 ]; then
+    [ "$(uci -q get 'passwall2.@global[0].remote_fakedns')" != 1 ] || found="$found passwall-fakedns"
+    [ "$(uci -q get 'passwall2.@global_forwarding[0].prefer_nft')" != 0 ] || found="$found passwall-iptables"
+  fi
+  echo "${found# }"
+}
+
+wan_status() {
+  wan=$1
+  valid_id "$wan" || return 1
+  json=$(ubus call "network.interface.$wan" status 2>/dev/null) || return 1
+  up=$(printf '%s' "$json" | jsonfilter -e '@.up' 2>/dev/null | head -n 1)
+  [ "$up" = true ] || return 1
+  wan_dev=$(printf '%s' "$json" | jsonfilter -e '@.l3_device' 2>/dev/null | head -n 1)
+  wan_gw=$(printf '%s' "$json" | jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop' 2>/dev/null | head -n 1)
+  valid_device "$wan_dev" || return 1
+  case "$wan_gw" in ''|0.0.0.0) wan_gw=;; *[!0-9.]*) return 1;; esac
+  return 0
+}
+
+vpn_is_default() {
+  id=$1
+  kind=$(tunnel_kind "$id") || return 1
+  [ "$kind" != passwall2 ] || { passwall_running; return; }
+  id=$(tunnel_device "$id"); [ -n "$id" ] || return 1
+  route_dev=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+  [ "$route_dev" = "$id" ]
+}
+
+# A newly imported full-tunnel peer may allow 0.0.0.0/0 without asking
+# netifd to install its route. Change only that one flag when the user
+# explicitly enables RayWRT split routing; preserve it if already set.
+full_tunnel_peer() {
+  wanted=$1
+  matches=
+  sections=$(uci -q show network | awk -F= -v type="$(tunnel_kind "$wanted")_$wanted" '$2==type { sub(/^network\./, "", $1); print $1 }')
+  for section in $sections; do
+    for allowed in $(uci -q get "network.$section.allowed_ips" 2>/dev/null); do
+      [ "$allowed" = 0.0.0.0/0 ] || continue
+      matches="$matches $section"
+      break
+    done
+  done
+  # Do not choose among multiple default-route peers.
+  set -- $matches
+  [ "$#" -eq 1 ] || return 1
+  printf '%s\n' "$1"
+}
+
+# A default route or historical handshake does not prove current peer health.
+vpn_has_handshake() {
+  handshake_peer=$(full_tunnel_peer "$1") || return 1
+  handshake_key=$(uci -q get "network.$handshake_peer.public_key" 2>/dev/null) || return 1
+  $(wg_tool "$1") show "$1" latest-handshakes 2>/dev/null | awk -v key="$handshake_key" -v now="$(date +%s)" '$1==key && $2>0 && now-$2>=0 && now-$2<=300 {found=1} END {exit !found}'
+}
+
+restore_wan_runtime() {
+  wan_status "$(setting wan_interface wan)" || return 1
+  if [ -n "$wan_gw" ]; then
+    ip -4 route replace default via "$wan_gw" dev "$wan_dev" || return 1
+  else
+    ip -4 route replace default dev "$wan_dev" || return 1
+  fi
+}
+
+# Recover never-connected peers and stalled peers with active keepalive.
+# An idle peer without keepalive is not proof of a failed connection.
+check_boot_tunnel() {
+  boot_wg=$(setting interface '')
+  managed_kind "$(tunnel_kind "$boot_wg")" || return 0
+  boot_tool=$(wg_tool "$boot_wg")
+  if vpn_has_handshake "$boot_wg"; then
+    if [ "$(cat /tmp/raywrt-wg-boot-fallback 2>/dev/null)" = "$boot_wg" ]; then
+      ip -4 route replace default dev "$boot_wg" || return 1
+      rm -f /tmp/raywrt-wg-boot-fallback
+      logger -t raywrt-wireguard 'WireGuard handshake established; restored selected VPN default route.'
+    fi
+    return 0
+  fi
+  # With keepalive disabled an old handshake may simply mean an idle peer.
+  boot_last=$($boot_tool show "$boot_wg" latest-handshakes 2>/dev/null | awk -v key="$handshake_key" '$1==key {print $2}')
+  boot_keepalive=$($boot_tool show "$boot_wg" persistent-keepalive 2>/dev/null | awk -v key="$handshake_key" '$1==key {print $2}')
+  if [ "${boot_last:-0}" -gt 0 ] 2>/dev/null; then
+    case "$boot_keepalive" in ''|off|0|*[!0-9]*) return 0;; esac
+  fi
+  boot_status=$(ubus call "network.interface.$boot_wg" status 2>/dev/null) || return 0
+  boot_uptime=$(printf '%s' "$boot_status" | jsonfilter -e '@.uptime' 2>/dev/null)
+  case "$boot_uptime" in ''|*[!0-9]*) return 0;; esac
+  [ "$boot_uptime" -ge 90 ] || return 0
+  if vpn_is_default "$boot_wg" && restore_wan_runtime; then
+    printf '%s\n' "$boot_wg" >/tmp/raywrt-wg-boot-fallback
+    remove_policy
+    logger -t raywrt-wireguard 'Selected WireGuard peer has no recent handshake; restored WAN until a fresh handshake succeeds.'
+  fi
+}
+
+restore_wg_default_route() {
+  [ "${route_changed:-no}" = yes ] || [ "${interface_changed:-no}" = yes ] || return 0
+  if [ "${route_changed:-no}" = yes ]; then
+    if [ -n "$route_previous" ]; then
+      uci set "network.$route_peer.route_allowed_ips=$route_previous" || return 1
+    else
+      uci -q delete "network.$route_peer.route_allowed_ips" || return 1
+    fi
+  fi
+  [ "${interface_changed:-no}" != yes ] || uci set "network.$route_wg.disabled=$interface_previous" || return 1
+  uci commit network || return 1
+  ifdown "$route_wg" >/dev/null 2>&1 || true
+  [ "$interface_previous" = 1 ] || ifup "$route_wg" >/dev/null 2>&1 || true
+  route_changed=no
+  interface_changed=no
+}
+
+ensure_tunnel() {
+  kind=$(tunnel_kind "$1") || return 1
+  if managed_kind "$kind"; then ensure_wg_default_route "$1"; return; fi
+  if tunnel_healthy "$1" && vpn_is_default "$1"; then return 0; fi
+  case "$kind" in
+    passwall2) echo 'Passwall 2 is not running with nftables rules. Choose a working node, switch Passwall 2 on, then try again.' >&2;;
+    *) echo "'$1' is not carrying the internet traffic yet. Connect it as a full tunnel first, then try again." >&2;;
+  esac
+  return 1
+}
+
+ensure_wg_default_route() {
+  route_wg=$1
+  route_changed=no
+  interface_changed=no
+  vpn_is_default "$route_wg" && vpn_has_handshake "$route_wg" && return 0
+  route_peer=$(full_tunnel_peer "$route_wg") || {
+    echo "Select exactly one '$route_wg' peer with IPv4 Allowed IPs 0.0.0.0/0 before enabling Iran direct routing." >&2
+    return 1
+  }
+  route_previous=$(uci -q get "network.$route_peer.route_allowed_ips" 2>/dev/null || true)
+  interface_previous=$(uci -q get "network.$route_wg.disabled" 2>/dev/null || true)
+  if [ "$route_previous" != 1 ]; then
+    uci set "network.$route_peer.route_allowed_ips=1" || return 1
+    route_changed=yes
+  fi
+  if [ "$interface_previous" = 1 ]; then
+    uci set "network.$route_wg.disabled=0" || { uci -q revert "network.$route_peer.route_allowed_ips" 2>/dev/null || true; return 1; }
+    interface_changed=yes
+  fi
+  if [ "$route_changed" = yes ] || [ "$interface_changed" = yes ]; then
+    if ! uci commit network; then
+      [ "$route_changed" != yes ] || uci -q revert "network.$route_peer.route_allowed_ips" 2>/dev/null || true
+      [ "$interface_changed" != yes ] || uci -q revert "network.$route_wg.disabled" 2>/dev/null || true
+      echo 'Could not save the WireGuard activation settings.' >&2
+      return 1
+    fi
+  fi
+  ifdown "$route_wg" >/dev/null 2>&1 || true
+  if ! ifup "$route_wg" >/dev/null 2>&1; then
+    restore_wg_default_route || true
+    echo "WireGuard interface '$route_wg' could not start." >&2
+    return 1
+  fi
+  tries=0
+  while [ "$tries" -lt 15 ]; do
+    if vpn_is_default "$route_wg" && vpn_has_handshake "$route_wg"; then
+      echo "Started '$route_wg' and verified its IPv4 default route."
+      return 0
+    fi
+    sleep 1
+    tries=$((tries + 1))
+  done
+  if ! vpn_has_handshake "$route_wg"; then
+    restore_wg_default_route || true
+    restore_wan_runtime || true
+    echo "WireGuard '$route_wg' has no completed handshake; WAN connectivity was retained. Check endpoint reachability and VPN credentials before enabling routing." >&2
+    return 1
+  fi
+  if restore_wg_default_route; then
+    echo "The '$route_wg' route did not become the IPv4 default. Check tunnel status and route metrics; activation changes were restored." >&2
+  else
+    echo "The '$route_wg' route did not become the IPv4 default, and activation changes could not be restored." >&2
+  fi
+  return 1
+}
+
+validate_list() {
+  input=$1 output=$2 count_file=$3 minimum=$4
+  awk -v countfile="$count_file" -v minimum="$minimum" '
+    function valid_cidr(line, a, n, oct, p, i) {
+      n=split(line,a,"/"); if(n>2) return 0
+      if(a[1] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return 0
+      split(a[1],oct,".")
+      for(i=1;i<=4;i++) if(oct[i]+0>255 || oct[i] !~ /^[0-9]+$/) return 0
+      if(n==2) { if(a[2] !~ /^[0-9]+$/ || a[2]+0>32) return 0 }
+      return 1
+    }
+    {
+      sub(/\r$/, ""); sub(/[[:space:]]*#.*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+      if($0=="") next
+      if(!valid_cidr($0)) { bad=1; next }
+      split($0,a,".")
+      # Keep the upstream list limited to globally routed address space.
+      if(a[1]==0 || a[1]==10 || a[1]==127 || a[1]>=224 || (a[1]==169 && a[2]==254) || (a[1]==172 && a[2]>=16 && a[2]<=31) || (a[1]==192 && a[2]==168) || (a[1]==100 && a[2]>=64 && a[2]<=127)) next
+      print $0; count++
+    }
+    END { print count+0 > countfile; if(bad || count<minimum || count>50000) exit 1 }
+  ' "$input" >"$output"
+}
+
+download_list() {
+  mkdir -p "$DATA_DIR" || return 1
+  date +%s >"$RETRY_FILE"
+  tmp="$IP_FILE.download.$$"; normalized="$IP_FILE.normalized.$$"; countfile="$IP_FILE.count.$$"
+  rm -f "$tmp" "$normalized" "$countfile"
+  if ! wget -4 -T 35 -O "$tmp" "$SOURCE" >/dev/null 2>&1; then rm -f "$tmp" "$normalized" "$countfile"; echo 'Could not download the Iran IPv4 list. Check WAN/DNS and whether the selected VPN has completed a handshake.' >&2; return 1; fi
+  bytes=$(wc -c <"$tmp" | tr -d ' ')
+  case "$bytes" in ''|*[!0-9]*) rm -f "$tmp"; echo 'Invalid list size.' >&2; return 1;; esac
+  if [ "$bytes" -lt 1024 ] || [ "$bytes" -gt 5242880 ]; then rm -f "$tmp"; echo 'The Iran IPv4 list has an unexpected size.' >&2; return 1; fi
+  if ! validate_list "$tmp" "$normalized" "$countfile" 100; then rm -f "$tmp" "$normalized" "$countfile"; echo 'The downloaded list failed CIDR validation.' >&2; return 1; fi
+  count=$(cat "$countfile"); rm -f "$tmp" "$countfile"
+  chmod 600 "$normalized"
+  mv -f "$normalized" "$IP_FILE" || return 1
+  date +%s >"$UPDATED_FILE"
+  chmod 600 "$UPDATED_FILE"
+  echo "Downloaded and validated $count routed Iran IPv4 ranges."
+}
+
+TABLE_FAMILY="ip $TABLE_NAME"
+set_elements() {
+  [ -s "$2" ] || return 0
+  awk -v head="add element $TABLE_FAMILY $1 { " 'NF { printf "%s%s", (sep ? ", " : head), $0; sep=1 } END { if(sep) print " }" }' "$2"
+}
+
+# Build the table, rules and all three lists in one atomic transaction.
+load_nft() {
+  [ -s "$IP_FILE" ] || { echo 'Iran IPv4 list is missing; update it first.' >&2; return 1; }
+  tmp="/tmp/$TABLE_NAME.load.$$"
+  {
+    cat <<EOF
+add table ip $TABLE_NAME
+delete table ip $TABLE_NAME
+add table ip $TABLE_NAME
+add set ip $TABLE_NAME iran4 { type ipv4_addr; flags interval; auto-merge; }
+add set ip $TABLE_NAME direct4 { type ipv4_addr; flags interval; auto-merge; }
+add set ip $TABLE_NAME vpn4 { type ipv4_addr; flags interval; auto-merge; }
+add chain ip $TABLE_NAME prerouting { type filter hook prerouting priority -150; policy accept; }
+add chain ip $TABLE_NAME output { type route hook output priority -150; policy accept; }
+EOF
+    for chain in prerouting output; do
+      echo "add rule ip $TABLE_NAME $chain ip daddr @vpn4 return"
+      echo "add rule ip $TABLE_NAME $chain ip daddr @direct4 meta mark set meta mark | $MARK return"
+      echo "add rule ip $TABLE_NAME $chain ip daddr @iran4 meta mark set meta mark | $MARK"
+    done
+    set_elements iran4 "$IP_FILE"
+    set_elements direct4 "$DIRECT_FILE"
+    set_elements vpn4 "$VPN_FILE"
+  } >"$tmp"
+  nft -f "$tmp" >/dev/null 2>&1
+  rc=$?; rm -f "$tmp"
+  [ "$rc" -eq 0 ] || echo 'The route lists could not be loaded into nftables.' >&2
+  return "$rc"
+}
+
+passwall_handles() {
+  for chain in $PSW_CHAINS; do
+    nft -a list chain $PSW "$chain" 2>/dev/null | sed -n "s/.*comment \"$PSW_TAG\".*# handle \([0-9]*\)$/delete rule $PSW $chain handle \1/p"
+  done
+}
+
+# Passwall 2 captures traffic in its own table, where routing marks are too
+# late. Returning first in each of its base chains leaves Iranian traffic alone.
+load_passwall() {
+  tmp="/tmp/$TABLE_NAME.psw.$$"
+  {
+    for set in raywrt_direct4 raywrt_vpn4; do
+      echo "add set $PSW $set { type ipv4_addr; flags interval; auto-merge; }"
+      echo "flush set $PSW $set"
+    done
+    passwall_handles
+    for chain in $PSW_CHAINS; do
+      echo "insert rule $PSW $chain ip daddr @raywrt_direct4 ip daddr != @raywrt_vpn4 counter return comment \"$PSW_TAG\""
+    done
+    TABLE_FAMILY=$PSW
+    set_elements raywrt_direct4 "$IP_FILE"
+    set_elements raywrt_direct4 "$DIRECT_FILE"
+    set_elements raywrt_vpn4 "$VPN_FILE"
+  } >"$tmp"
+  TABLE_FAMILY="ip $TABLE_NAME"
+  nft -f "$tmp" >/dev/null 2>&1
+  rc=$?; rm -f "$tmp"
+  [ "$rc" -eq 0 ] || echo 'The Iran bypass could not be added to Passwall 2.' >&2
+  return "$rc"
+}
+
+passwall_loaded() { [ "$(passwall_handles | wc -l)" -eq 4 ]; }
+
+passwall_clean() {
+  nft list set $PSW raywrt_vpn4 >/dev/null 2>&1 || return 0
+  { passwall_handles; echo "delete set $PSW raywrt_direct4"; echo "delete set $PSW raywrt_vpn4"; } | nft -f - 2>/dev/null
+}
+
+list_stamp() { cat "$UPDATED_FILE" "$DIRECT_FILE" "$VPN_FILE" 2>/dev/null | md5sum | cut -d' ' -f1; }
+
+ensure_policy() {
+  wan=$1
+  wan_status "$wan" || { echo "WAN interface '$wan' is not up or has no usable device." >&2; return 1; }
+  if [ -n "$wan_gw" ]; then
+    ip -4 route replace default via "$wan_gw" dev "$wan_dev" table "$ROUTE_TABLE" || return 1
+  else
+    ip -4 route replace default dev "$wan_dev" table "$ROUTE_TABLE" || return 1
+  fi
+  if ! ip -4 rule show | grep -Fq "fwmark $MARK/$MASK lookup $ROUTE_TABLE"; then
+    ip -4 rule add priority "$RULE_PRIORITY" fwmark "$MARK/$MASK" lookup "$ROUTE_TABLE" || return 1
+  fi
+}
+
+remove_policy() {
+  while ip -4 rule del priority "$RULE_PRIORITY" fwmark "$MARK/$MASK" lookup "$ROUTE_TABLE" 2>/dev/null; do :; done
+  ip -4 route del default table "$ROUTE_TABLE" 2>/dev/null || true
+  nft delete table ip "$TABLE_NAME" 2>/dev/null || true
+  passwall_clean
+  rm -f "$APPLIED_FILE"
+}
+
+apply() {
+  wg=$(setting interface '')
+  wan=$(setting wan_interface wan)
+  apply_kind=$(tunnel_kind "$wg") || { remove_policy; echo 'Select a VPN tunnel first.' >&2; return 1; }
+  # Never leave a direct-WAN policy active while its selected VPN is down.
+  if ! vpn_is_default "$wg"; then remove_policy; return 0; fi
+  wan_status "$wan" || { echo "WAN interface '$wan' is not available." >&2; return 1; }
+  ensure_policy "$wan" || return 1
+  stamp=$(list_stamp)
+  applied=$(cat "$APPLIED_FILE" 2>/dev/null || echo none)
+  if [ "$stamp" != "$applied" ] || ! nft list chain ip "$TABLE_NAME" output >/dev/null 2>&1; then
+    load_nft || return 1
+    [ "$apply_kind" != passwall2 ] || load_passwall || return 1
+    printf '%s\n' "$stamp" >"$APPLIED_FILE"
+  elif [ "$apply_kind" = passwall2 ] && ! passwall_loaded; then
+    load_passwall || return 1
+  fi
+}
+
+status() {
+  enabled=$(setting enabled 0); wg=$(setting interface ''); wan=$(setting wan_interface wan)
+  wan_status "$wan" >/dev/null 2>&1 || { wan_dev=unavailable; wan_gw=unavailable; }
+  count=0; [ ! -f "$IP_FILE" ] || count=$(wc -l <"$IP_FILE" | tr -d ' ')
+  updated=never
+  if [ -s "$UPDATED_FILE" ]; then stamp=$(cat "$UPDATED_FILE" 2>/dev/null); case "$stamp" in ''|*[!0-9]*) ;; *) updated=$(date -d "@$stamp" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || echo saved);; esac; fi
+  route_dev=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+  [ -n "$route_dev" ] || route_dev=unavailable
+  direct_dev=$(ip -4 route get 1.1.1.1 mark "$MARK" 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+  [ -n "$direct_dev" ] || direct_dev=unavailable
+  nft_state=inactive; nft list chain ip "$TABLE_NAME" output >/dev/null 2>&1 && nft_state=ready
+  rule_state=inactive; ip -4 rule show | grep -Fq "fwmark $MARK/$MASK lookup $ROUTE_TABLE" && rule_state=ready
+  printf 'enabled=%s\ninterface=%s\nwan_interface=%s\nwan_device=%s\nwan_gateway=%s\niran_ipv4_ranges=%s\nlist_updated=%s\nroute_device=%s\ndirect_route_device=%s\nnft_state=%s\npolicy_state=%s\n' \
+    "$enabled" "${wg:-not-selected}" "$wan" "${wan_dev:-unavailable}" "${wan_gw:-on-link}" "$count" "$updated" "$route_dev" "$direct_dev" "$nft_state" "$rule_state"
+  handshake_age=never
+  kind=$(tunnel_kind "$wg") || kind=none
+  case "$kind" in wireguard|amneziawg|awg-device) ;; *) handshake_age=none;; esac
+  last=$($(wg_tool "$wg") show "$(tunnel_device "$wg")" latest-handshakes 2>/dev/null | awk '$2>m{m=$2} END{print m+0}')
+  [ "${last:-0}" -le 0 ] || handshake_age=$(($(date +%s)-last))
+  custom_direct=0; [ ! -f "$DIRECT_FILE" ] || custom_direct=$(wc -l <"$DIRECT_FILE" | tr -d ' ')
+  custom_vpn=0; [ ! -f "$VPN_FILE" ] || custom_vpn=$(wc -l <"$VPN_FILE" | tr -d ' ')
+  printf 'handshake_age=%s\ncustom_direct=%s\ncustom_vpn=%s\nkind=%s\nwarnings=%s\n' "$handshake_age" "$custom_direct" "$custom_vpn" "$kind" "$(warnings "$kind")"
+  vpn_choice=$(uci -q get raywrt.vpn.active 2>/dev/null)
+  if [ "$enabled" = 1 ] && [ "$vpn_choice" = off ]; then echo 'state=waiting'
+  elif [ "$enabled" = 1 ] && tunnel_healthy "$wg" && vpn_is_default "$wg" && { [ "$kind" != passwall2 ] || passwall_loaded; } && [ "$direct_dev" = "$wan_dev" ] && [ "$nft_state" = ready ] && [ "$rule_state" = ready ]; then echo 'state=active'
+  elif [ "$enabled" = 1 ]; then echo 'state=needs-attention'
+  else echo 'state=disabled'; fi
+}
+
+wait_active() {
+  tries=0
+  while [ "$tries" -lt 15 ]; do
+    [ "$(status | sed -n 's/^state=//p')" = active ] && return 0
+    sleep 1
+    tries=$((tries + 1))
+  done
+  return 1
+}
+
+configure() {
+  wg=${2:-}; wan=${3:-wan}
+  new_kind=$(tunnel_kind "$wg") || { echo 'Choose an existing VPN tunnel.' >&2; return 2; }
+  valid_id "$wan" || { echo 'Invalid WAN interface name.' >&2; return 2; }
+  [ -n "$(uci -q get "network.$wan.proto" 2>/dev/null)" ] || { echo 'Choose an existing WAN interface.' >&2; return 2; }
+  ! tunnel_kind "$wan" >/dev/null || { echo 'The direct interface must be the physical WAN, not a VPN.' >&2; return 2; }
+  uci set raywrt.wireguard_split=wireguard_split
+  uci set raywrt.wireguard_split.interface="$wg"
+  uci set raywrt.wireguard_split.wan_interface="$wan"
+  uci set raywrt.wireguard_split.kind="$new_kind"
+  uci commit raywrt || return 1
+  if [ "$(setting enabled 0)" = 1 ]; then /etc/init.d/raywrt-wireguard-split restart; fi
+  echo 'Connections saved.'
+}
+
+enable_feature() {
+  wg=$(setting interface ''); wan=$(setting wan_interface wan)
+  if [ "$(uci -q get raywrt.vpn.active)" = off ]; then
+    # Without a VPN everything is direct already; do not start a tunnel here.
+    uci set raywrt.wireguard_split=wireguard_split; uci set raywrt.wireguard_split.enabled='1'
+    uci commit raywrt && /etc/init.d/raywrt-wireguard-split enable && /etc/init.d/raywrt-wireguard-split start || return 1
+    echo 'Saved. Iran direct routing starts together with your next VPN.'
+    return 0
+  fi
+  tunnel_kind "$wg" >/dev/null || { echo 'Choose a VPN tunnel first.' >&2; return 1; }
+  if [ ! -s "$IP_FILE" ] || [ ! -s "$UPDATED_FILE" ] || [ "$(($(date +%s)-$(cat "$UPDATED_FILE" 2>/dev/null || echo 0)))" -ge 21600 ]; then
+    download_list || { [ -s "$IP_FILE" ] || return 1; echo 'Continuing with the previously saved list.'; }
+  fi
+  wan_status "$wan" || { echo "WAN interface '$wan' is not available." >&2; return 1; }
+  ensure_tunnel "$wg" || return 1
+  uci set raywrt.wireguard_split=wireguard_split
+  uci set raywrt.wireguard_split.enabled='1'
+  if ! uci commit raywrt; then
+    uci -q revert raywrt.wireguard_split.enabled 2>/dev/null || true
+    restore_wg_default_route || true
+    return 1
+  fi
+  if ! /etc/init.d/raywrt-wireguard-split enable ||
+     ! /etc/init.d/raywrt-wireguard-split start || ! wait_active; then
+    /etc/init.d/raywrt-wireguard-split disable >/dev/null 2>&1 || true
+    /etc/init.d/raywrt-wireguard-split stop >/dev/null 2>&1 || true
+    remove_policy
+    uci set raywrt.wireguard_split.enabled='0'
+    uci commit raywrt || true
+    restore_wg_default_route || echo 'Could not restore the previous WireGuard route setting.' >&2
+    echo 'Iran direct routing did not become active; previous routing settings were restored.' >&2
+    return 1
+  fi
+  echo "Iran IPv4 direct routing is enabled with '$wg'."
+}
+
+disable_feature() {
+  uci set raywrt.wireguard_split.enabled='0'
+  uci commit raywrt || return 1
+  /etc/init.d/raywrt-wireguard-split disable 2>/dev/null || true
+  /etc/init.d/raywrt-wireguard-split stop 2>/dev/null || true
+  remove_policy
+  echo 'Iran direct routing is off. Your VPN settings were not changed.'
+}
+
+daemon() {
+  while :; do
+    refresh_due=no
+    if [ "$(setting enabled 0)" = 1 ]; then
+      # The kernel drops this lock if the process dies, so it can never go stale.
+      exec 9>"$LOCK"
+      if flock -n 9; then
+        [ ! -x /usr/libexec/raywrt-wg-endpoint-refresh ] || /usr/libexec/raywrt-wg-endpoint-refresh
+        check_boot_tunnel
+        if [ ! -s "$IP_FILE" ] || [ ! -s "$UPDATED_FILE" ] || [ "$(($(date +%s)-$(cat "$UPDATED_FILE" 2>/dev/null || echo 0)))" -ge 21600 ]; then
+          [ "$(($(date +%s)-$(cat "$RETRY_FILE" 2>/dev/null || echo 0)))" -lt 600 ] || refresh_due=yes
+        fi
+        apply >/tmp/raywrt-wg-split-apply.log 2>&1 || true
+        if [ "$refresh_due" = yes ]; then
+          download_list >/tmp/raywrt-wg-split-update.log 2>&1 && apply >/tmp/raywrt-wg-split-apply.log 2>&1 || true
+        fi
+      fi
+      exec 9>&-
+    else
+      remove_policy
+    fi
+    # Tunnels run by other programs send no event when they restart.
+    if managed_kind "$(tunnel_kind "$(setting interface '')")"; then sleep 60; else sleep 15; fi
+  done
+}
+
+worker_enable() {
+  enable_feature
+}
+
+worker_refresh() {
+  download_list || return 1
+  [ "$(setting enabled 0)" != 1 ] || locked_apply
+}
+
+locked_apply() {
+  exec 9>"$LOCK"
+  tries=0
+  # BusyBox flock cannot wait with a timeout, so poll for the lock.
+  until flock -n 9; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 40 ] || { exec 9>&-; echo 'Routing is busy; try again shortly.' >&2; return 1; }
+    sleep 1
+  done
+  apply; rc=$?
+  exec 9>&-
+  return "$rc"
+}
+
+# Called by hotplug so a reconnect takes effect at once instead of within 60s.
+event() {
+  [ "$(setting enabled 0)" = 1 ] || return 0
+  [ "${2:-}" = "$(setting interface '')" ] || [ "${2:-}" = "$(setting wan_interface wan)" ] || return 0
+  locked_apply
+}
+
+custom_get() {
+  echo '--DIRECT--'; cat "$DIRECT_FILE" 2>/dev/null
+  echo '--VPN--'; cat "$VPN_FILE" 2>/dev/null
+  return 0
+}
+
+custom_set() {
+  case "${2:-}" in direct) target=$DIRECT_FILE;; vpn) target=$VPN_FILE;; *) return 2;; esac
+  list=${3:-}
+  case "$list" in *[!0-9./,]*) echo 'Use IPv4 addresses or CIDR ranges only.' >&2; return 2;; esac
+  mkdir -p "$DATA_DIR" || return 1
+  printf '%s\n' "$list" | tr ',' '\n' >"$target.in.$$"
+  if ! validate_list "$target.in.$$" "$target.new.$$" "$target.count.$$" 0; then
+    rm -f "$target.in.$$" "$target.new.$$" "$target.count.$$"
+    echo 'One of the entries is not a valid IPv4 address or CIDR range.' >&2; return 2
+  fi
+  asked=$(grep -c . "$target.in.$$"); kept=$(cat "$target.count.$$")
+  rm -f "$target.in.$$" "$target.count.$$"
+  cp "$target" "$target.old.$$" 2>/dev/null || : >"$target.old.$$"
+  mv -f "$target.new.$$" "$target" || return 1
+  if [ "$(setting enabled 0)" = 1 ] && ! locked_apply; then
+    mv -f "$target.old.$$" "$target"; locked_apply || true
+    return 1
+  fi
+  rm -f "$target.old.$$"
+  echo "Saved $kept entries."
+  [ "$asked" = "$kept" ] || echo "$((asked-kept)) private or reserved entries were skipped."
+}
+
+# Ask the kernel which way an address really goes, using the live sets.
+check_target() {
+  host=${2:-}
+  case "$host" in ''|-*|*[!A-Za-z0-9.-]*) echo 'Enter a domain or an IPv4 address.' >&2; return 2;; esac
+  case "$host" in
+    *[!0-9.]*) addresses=$(timeout 8 nslookup -type=A "$host" 127.0.0.1 2>/dev/null | awk '/^Name:/{n=1} n&&/^Address: /{print $2}' | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 6);;
+    *) addresses=$host;;
+  esac
+  [ -n "$addresses" ] || { echo 'No IPv4 address was found for that name.' >&2; return 1; }
+  for address in $addresses; do
+    match=default; mark=0
+    if nft get element ip "$TABLE_NAME" vpn4 "{ $address }" >/dev/null 2>&1; then match=custom-vpn
+    elif nft get element ip "$TABLE_NAME" direct4 "{ $address }" >/dev/null 2>&1; then match=custom-direct; mark=$MARK
+    elif nft get element ip "$TABLE_NAME" iran4 "{ $address }" >/dev/null 2>&1; then match=iran; mark=$MARK; fi
+    device=$(ip -4 route get "$address" mark "$mark" 2>/dev/null | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+    [ -n "$device" ] || { echo "$address is not a valid IPv4 address." >&2; return 1; }
+    printf 'route=%s,%s,%s\n' "$address" "$device" "$match"
+  done
+}
+
+start_job() {
+  job_action=$1
+  mkdir -p "$JOB_DIR"
+  exec 8>"$JOB_DIR/flock"
+  flock -n 8 || { echo 'A routing task is already running.' >&2; return 1; }
+  exec 8>&-
+  job_id="$(date +%s)-$$"
+  echo "$job_id" >"$JOB_DIR/job_id"
+  echo starting >"$JOB_DIR/state"
+  : >"$JOB_DIR/log"
+  chmod 600 "$JOB_DIR/state" "$JOB_DIR/log"
+  # LuCI file.exec waits for descendants even when a child is backgrounded.
+  # Ask procd to own the worker so the RPC can return immediately.
+  command="exec /usr/libexec/raywrt-wireguard-split worker_$job_action >>$JOB_DIR/log 2>&1"
+  payload="{\"name\":\"raywrt-wg-split-job\",\"script\":\"/bin/true\",\"instances\":{\"runner\":{\"command\":[\"/bin/sh\",\"-c\",\"$command\"]}}}"
+  if ! ubus call service add "$payload" >/dev/null 2>&1; then
+    echo failed >"$JOB_DIR/state"
+    echo 'Could not start the background routing task.' >&2
+    return 1
+  fi
+  printf 'started\njob_id=%s\n' "$job_id"
+}
+
+progress() {
+  state=$(cat "$JOB_DIR/state" 2>/dev/null || echo idle)
+  job_id=$(cat "$JOB_DIR/job_id" 2>/dev/null || echo none)
+  case "$state" in
+    running) grace=0;;
+    starting) grace=20;;
+    *) grace=;;
+  esac
+  if [ -n "$grace" ] && [ "$(($(date +%s)-${job_id%%-*}))" -ge "$grace" ] && flock -n "$JOB_DIR/flock" true; then
+    # Re-read: the worker may have finished between the two checks.
+    state=$(cat "$JOB_DIR/state" 2>/dev/null || echo idle)
+    case "$state" in running|starting) state=failed; echo failed >"$JOB_DIR/state";; esac
+  fi
+  printf 'state=%s\njob_id=%s\n' "$state" "$job_id"
+  echo '--LOG--'
+  tail -n 30 "$JOB_DIR/log" 2>/dev/null || true
+}
+
+run_worker() {
+  exec 8>"$JOB_DIR/flock"
+  flock -n 8 || exit 1
+  echo running >"$JOB_DIR/state"
+  case "$1" in worker_vpn) /usr/libexec/raywrt-vpn activate "$(cat "$JOB_DIR/request")" 8>&-;; worker_enable) worker_enable;; worker_refresh) worker_refresh;; *) exit 2;; esac
+  rc=$?
+  if [ "$rc" -eq 0 ]; then echo success >"$JOB_DIR/state"; else echo failed >"$JOB_DIR/state"; fi
+  exit "$rc"
+}
+
+action=${1:-}
+case "$action" in
+  status) status ;;
+  tunnels) list_tunnels ;;
+  configure) configure "$@" ;;
+  enable) start_job enable ;;
+  disable) disable_feature ;;
+  refresh) start_job refresh ;;
+  progress) progress ;;
+  # VPN switches share the job runner, so two changes can never overlap.
+  vpn_select)
+    /usr/libexec/raywrt-vpn known "${2:-}" || { echo 'That VPN no longer exists.' >&2; exit 2; }
+    mkdir -p "$JOB_DIR"
+    if ! flock -n "$JOB_DIR/flock" true; then echo 'A routing task is already running.' >&2; exit 1; fi
+    printf '%s\n' "$2" >"$JOB_DIR/request"; start_job vpn ;;
+  ensure) ensure_tunnel "${2:-}" ;;
+  healthy) tunnel_healthy "${2:-}" ;;
+  worker_enable|worker_refresh|worker_vpn) run_worker "$action" ;;
+  apply) locked_apply ;;
+  event) event "$@" ;;
+  check) check_target "$@" ;;
+  custom_get) custom_get ;;
+  custom_set) custom_set "$@" ;;
+  cleanup) remove_policy ;;
+  daemon) daemon ;;
+  *) echo 'Unsupported action' >&2; exit 2 ;;
+esac

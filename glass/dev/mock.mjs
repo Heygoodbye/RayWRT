@@ -1,0 +1,63 @@
+// Local stand-in for the router: real LuCI client code, invented data.
+import http from 'http';import fs from 'fs';import path from 'path';import{fileURLToPath}from'url';
+const D=path.dirname(fileURLToPath(import.meta.url)),F=path.join(D,'../files'),O=path.join(D,'../../original');
+const state={enabled:'1',direct:'',vpn:'',job:null,rx:5e9,tx:9e8,t:Date.now(),cpu:[1000,0,2000,90000,0,0,300]};
+const T=n=>fs.readFileSync(`${F}/usr/share/ucode/luci/template/themes/raywrt-glass/${n}.ut`,'utf8');
+const tree=()=>{const root={satisfied:true,children:{admin:{satisfied:true,title:'Administration',order:1,children:{}}}};
+ const files=[JSON.parse(fs.readFileSync(`${F}/usr/share/luci/menu.d/luci-theme-raywrt.json`)),{'admin/status':{title:'Status',order:10,action:{type:'firstchild'}},'admin/status/overview':{title:'Overview',order:1,action:{type:'view',path:'x'}},'admin/system':{title:'System',order:20,action:{type:'firstchild'}},'admin/system/system':{title:'System',order:1,action:{type:'view',path:'x'}},'admin/system/flash':{title:'Backup / Flash Firmware',order:70,action:{type:'view',path:'x'}},'admin/network':{title:'Network',order:50,action:{type:'firstchild'}},'admin/network/network':{title:'Interfaces',order:10,action:{type:'view',path:'x'}},'admin/network/wireless':{title:'Wireless',order:15,action:{type:'view',path:'x'}},'admin/network/firewall':{title:'Firewall',order:60,action:{type:'view',path:'x'}}}];
+ for(const f of files)for(const[k,v]of Object.entries(f)){let n=root;for(const p of k.split('/')){n.children??={};n=n.children[p]??={satisfied:true};}Object.assign(n,v,{satisfied:true});}return root;};
+const macs=[['AA:00:00:00:00:01','phone-1','192.168.1.106'],['AA:00:00:00:00:02','laptop','192.168.1.237'],['AA:00:00:00:00:03','tv-living-room','192.168.1.191'],['AA:00:00:00:00:04','','192.168.1.170']];
+const route=(target,mask,nexthop)=>({target,mask,nexthop,source:'0.0.0.0/0'});
+const ifs=[{interface:'lan',up:true,proto:'static',l3_device:'br-lan',device:'br-lan',uptime:9e4,'ipv4-address':[{address:'192.168.1.1',mask:24}],route:[]},{interface:'wan',up:true,proto:'dhcp',l3_device:'wan',device:'wan',uptime:9e4,metric:100,'ipv4-address':[{address:'192.0.2.2',mask:24}],route:[route('0.0.0.0',0,'192.0.2.1')]},{interface:'vpn0',up:true,proto:'wireguard',l3_device:'vpn0',device:'vpn0',uptime:9e4,'ipv4-address':[{address:'10.0.0.2',mask:16}],route:[route('0.0.0.0',0,'0.0.0.0')]}];
+const uci={network:{lan:{'.type':'interface','.name':'lan',proto:'static'},wan:{'.type':'interface','.name':'wan',proto:'dhcp'},vpn0:{'.type':'interface','.name':'vpn0',proto:'wireguard'}},wireless:{radio0:{'.type':'wifi-device','.name':'radio0',type:'mac80211',band:'2g'},radio1:{'.type':'wifi-device','.name':'radio1',type:'mac80211',band:'5g'},default_radio0:{'.type':'wifi-iface','.name':'default_radio0',device:'radio0',mode:'ap',ssid:'Home',network:'lan'},default_radio1:{'.type':'wifi-iface','.name':'default_radio1',device:'radio1',mode:'ap',ssid:'Home 5G',network:'lan'}},luci:{main:{'.type':'core','.name':'main'}}};
+const wl=(b,i)=>({up:true,config:{band:b},interfaces:[{section:'default_'+i,ifname:i==='radio0'?'phy0-ap0':'phy1-ap0',config:{mode:'ap',ssid:'x'},iwinfo:{ssid:'x'}}]});
+const vp=()=>[['if:meli','wireguard','meli'],['cfg:v1','wireguard-auto','Proton Netherlands'],['cfg:v2','amneziawg','My Amnezia server'],['passwall2','passwall2','Passwall 2']];
+function exec(cmd,p=[]){const ok=s=>({code:0,stdout:s}),no=s=>({code:2,stdout:'',stderr:s});
+ if(cmd.endsWith('raywrt-temps'))return ok('Wi-Fi 2.4 GHz=63000\nWi-Fi 5 GHz=57000\n');
+ if(cmd.endsWith('usage-control')&&cmd.includes('device'))return ok('--TODAY--\n'+macs.map((m,i)=>`${m[0]},${(4-i)*8.1e8},${(i+1)*3.3e7}`).join('\n')+'\n--HISTORY--\n');
+ if(cmd.endsWith('usage-control'))return ok(p[0]==='summary'?'total_recorded=612000000000\n':'enabled=1\nretention=30\nsave_minutes=30\ndate=2026-12-29\ndownload=5400000000\nupload=610000000\ntotal_recorded=612000000000\n--HISTORY--\n2026-12-28,8000000000,900000000\n2026-12-29,5400000000,610000000\n');
+ if(cmd==='/sbin/ip')return ok(macs.slice(0,3).map(m=>`${m[2]} dev br-lan lladdr ${m[0].toLowerCase()} REACHABLE`).join('\n'));
+ if(cmd.endsWith('raywrt-online')){const v=(state.vpns||=vp()).find(x=>x[0]===(state.act||'if:meli'));return ok(state.act==='off'?'country=IR\nip=192.0.2.44\nping=\nvpn=\n':'country='+({'cfg:v1':'NL'}[state.act]||'TR')+'\nip=203.0.113.25\nping=62.7\nvpn='+(v?.[2]||'')+'\n');}
+ if(cmd.endsWith('raywrt-vpn')){state.vpns||=vp();if(p[0]==='list')return ok('active='+(state.act||'if:meli')+'\nengine=connected\namnezia=yes\n'+state.vpns.map(x=>'vpn='+x.join(',')).join('\n')+'\n');if(p[0]==='mode'){state.vpns.find(x=>x[0]===p[1])[1]=p[2]==='auto'?'wireguard-auto':'wireguard';return ok('Changed.\n');}if(p[0]==='delete'){state.vpns=state.vpns.filter(x=>x[0]!==p[1]);return ok('Deleted.\n');}if(p[0]==='add'){if(/^client/m.test(state.up||'')){state.vpns.push(['cfg:v'+Date.now(),'openvpn',p[1]||'vpn']);return ok("Added '"+p[1]+"'.\n");}if(!/PrivateKey/.test(state.up||''))return no('The config is incomplete. It needs PrivateKey, Address, PublicKey and Endpoint.');state.vpns.push(['cfg:v'+Date.now(),p[2]==='auto'?'wireguard-auto':'wireguard',p[1]||'vpn']);return ok("Added '"+p[1]+"'.\n");}}
+ if(cmd.endsWith('wireguard-split')){if(p[0]==='vpn_select'){state.job={id:'j'+Date.now(),t:Date.now(),a:'vpn',v:p[1]};return ok('started\njob_id='+state.job.id+'\n');}if(p[0]==='progress'&&state.job.a==='vpn'){const d=Date.now()-state.job.t>2500,bad=state.job.v==='passwall2';if(d&&!bad)state.act=state.job.v;return ok('state='+(d?bad?'failed':'success':'running')+'\njob_id='+state.job.id+'\n--LOG--\n'+(d?bad?'Passwall 2 did not connect, so meli is back on.':'Connected.':'Trying 203.0.113.9:443, disguise 1')+'\n');}const a=p[0];
+  if(a==='status')return ok(`enabled=${state.enabled}\ninterface=${state.tun||'vpn0'}\nkind=${{awg0:'awg-device',tun0:'openvpn',passwall2:'passwall2'}[state.tun]||'wireguard'}\nwarnings=${{awg0:'awg-killswitch',passwall2:'passwall-fakedns'}[state.tun]||''}\nwan_interface=wan\nwan_device=wan\niran_ipv4_ranges=1814\nlist_updated=2026-12-29 17:57 UTC\nroute_device=vpn0\ndirect_route_device=${state.enabled==='1'?'wan':'vpn0'}\nhandshake_age=${/tun0|passwall2/.test(state.tun)?'none':84}\nstate=${state.enabled==='1'?(state.act==='off'?'waiting':'active'):'disabled'}\n`);
+  if(a==='tunnels')return ok('tunnel=vpn0,wireguard,ready\ntunnel=awg0,awg-device,off\ntunnel=tun0,openvpn,ready\ntunnel=passwall2,passwall2,ready\n');
+  if(a==='custom_get')return ok(`--DIRECT--\n${state.direct}\n--VPN--\n${state.vpn}\n`);
+  if(a==='custom_set'){state[p[1]]=p[2].replace(/,/g,'\n');return ok(`Saved ${p[2]?p[2].split(',').length:0} entries.\n`);}
+  if(a==='check')return p[1]==='nope.invalid'?no('No IPv4 address was found for that name.'):ok(/^2\.|\.ir$|digikala/.test(p[1])?'route=2.144.0.9,wan,iran\n':'route=1.1.1.1,vpn0,default\n');
+  if(a==='disable'){state.enabled='0';return ok('Iran direct routing is disabled.\n');}
+  if(a==='configure')state.tun=p[1];if(a==='configure')return ok('Interfaces saved.\n');
+  if(a==='enable'||a==='refresh'){state.job={id:'j'+Date.now(),t:Date.now(),a};return ok(`started\njob_id=${state.job.id}\n`);}
+  if(a==='progress'){const done=Date.now()-state.job.t>2500;if(done&&state.job.a==='enable')state.enabled='1';return ok(`state=${done?'success':'running'}\njob_id=${state.job.id}\n--LOG--\n${done?'Downloaded and validated 1814 ranges.':''}\n`);}}
+ return ok('');}
+function call(o,m,a={}){const k=o+'.'+m;
+ if(k==='file.exec')return exec(a.command,a.params);
+ if(k==='file.write'){state.up=a.data;return undefined;}
+ if(k==='file.read'){if(a.path!=='/proc/stat')return null;state.cpu[0]+=20+Math.random()*60|0;state.cpu[3]+=700;return{data:'cpu  '+state.cpu.join(' ')+'\n'};}
+ if(k==='network.device.status'){const n=Date.now(),dt=(n-state.t)/1000;state.t=n;state.rx+=dt*(3+2*Math.sin(n/9000)+Math.random())*1e6;state.tx+=dt*(.6+Math.random()*.4)*1e6;return{statistics:{rx_bytes:state.rx|0?Math.round(state.rx):Math.round(state.rx),tx_bytes:Math.round(state.tx)}};}
+ if(k==='network.interface.dump')return{interface:ifs};
+ if(k==='system.board')return{hostname:'OpenWrt',model:'Google WiFi (Gale)',kernel:'6.12.94',release:{distribution:'OpenWrt',version:'25.12.5'}};
+ if(k==='system.info')return{uptime:298000,localtime:Date.now()/1000|0,load:[60000,53000,39000],memory:{total:506413056,free:383381504,available:380043264},root:{total:3774873,used:201933}};
+ if(k==='luci-rpc.getDHCPLeases')return{dhcp_leases:macs.map(x=>({macaddr:x[0],hostname:x[1],ipaddr:x[2]})),dhcp6_leases:[]};
+ if(k==='luci-rpc.getHostHints')return{};
+ if(k==='luci-rpc.getNetworkDevices')return{};if(k==='luci-rpc.getBoardJSON')return{network:{}};
+ if(k==='luci-rpc.getWirelessDevices'||k==='network.wireless.status')return{radio0:wl('2g','radio0'),radio1:wl('5g','radio1')};
+ if(k==='iwinfo.assoclist')return{results:a.device==='phy0-ap0'?[{mac:macs[2][0]}]:[{mac:macs[0][0]}]};
+ if(k==='uci.get')return uci[a.config]?{values:uci[a.config]}:null;
+ if(k==='luci.getFeatures'||k==='session.access'||k==='luci-rpc.getDSLStatus')return{access:true};
+ return{};}
+const L=req=>`<script src="/luci-static/resources/luci.js"></script><script>L=new LuCI(${JSON.stringify({media:'/luci-static/raywrt-glass',resource:'/luci-static/resources',scriptname:'/cgi-bin/luci',pathinfo:'/'+req.join('/'),documentroot:'/www',requestpath:req,dispatchpath:req,pollinterval:5,ubuspath:'/ubus/',sessionid:'0'.repeat(32),token:'x',nodespec:{satisfied:true,action:{type:'view'}},apply_rollback:90,apply_holdoff:4,apply_timeout:5,apply_display:1.5,rollback_token:null})});</script>`;
+const fill=(s,req)=>s.replace(/\{% if \(boardinfo[^\n]*\n/,'').replace(/\{\{ dispatcher\.build_url\('([^']+)'\) \}\}/g,'/cgi-bin/luci/$1').replace(/\{\{ dispatcher\.build_url\('admin\/translations'[^}]*\}\}/,'/tr.js').replaceAll('{{ media }}','/luci-static/raywrt-glass').replaceAll('{{ resource }}','/luci-static/resources').replaceAll('{{ dispatcher.lang }}','en').replace(/<title>.*<\/title>/,'<title>preview</title>').replace(/\{\{ entityencode[^}]*\}\}/g,req.join('-')).replace(/\{% if \((dispatched\?\.css|css)\)[^\n]*/g,'').replace(/\{%[\s\S]*?%\}/g,'').replace(/\{\{ version\.(\w+) \}\}/g,(_,k)=>({distname:'OpenWrt',distversion:'25.12.5',luciname:'LuCI',luciversion:'26.180'})[k]||'').replace(/\{#[\s\S]*?#\}/g,'').replace(/\{\{ _\('([^']*)'\) \}\}/g,'$1').replace(/\{\{[^}]*\}\}/g,'');
+const mime={js:'text/javascript; charset=utf-8',css:'text/css',svg:'image/svg+xml'};
+http.createServer((q,r)=>{const u=new URL(q.url,'http://x'),p=u.pathname;const send=(t,b,c=200)=>{r.writeHead(c,{'content-type':t,'cache-control':'no-store'});r.end(b);};
+ if(p.startsWith('/ubus')){let b='';q.on('data',d=>b+=d).on('end',()=>{const one=x=>{const v=x.method==='call'?call(x.params[1],x.params[2],x.params[3]):{};return{jsonrpc:'2.0',id:x.id,result:x.method==='call'?(v===null?[4]:v===undefined?[0]:[0,v]):v};};const j=JSON.parse(b);send('application/json',JSON.stringify(Array.isArray(j)?j.map(one):one(j)));});return;}
+ if(p==='/tr.js')return send('text/javascript','window.TR={};');
+ if(p==='/cgi-bin/luci/admin/menu')return send('application/json',JSON.stringify(tree()));
+ if(p.startsWith('/luci-static/')){for(const base of[F+'/www',O+'/www',D+'/luci/..']){const f=path.join(base===D+'/luci/..'?D+'/luci':base,base===D+'/luci/..'?p.replace('/luci-static',''):p);if(f.startsWith(path.resolve(D,'../..'))&&fs.existsSync(f)&&fs.statSync(f).isFile())return send(mime[f.split('.').pop()]||'text/plain',fs.readFileSync(f));}return send('text/plain','',404);}
+ if(p==='/login'){const h=fill(T('header'),['login']).replace(/<header[\s\S]*/,'');const s=T('sysauth').replace(/\{% include[^%]*%\}/g,'').replace(/\{% if \((auth_fields|auth_message)[\s\S]*?\{% endif %\}\s*(?=<\/div>|<button)/g,'');return send('text/html; charset=utf-8',h+L([])+fill(s,[])+'</body></html>');}
+ let req=p.replace(/^\/cgi-bin\/luci\/?/,'').split('/').filter(Boolean);if(!req.length)req=['admin','raywrt'];
+ let n=tree();for(const s of req)n=n?.children?.[s];while(n?.action?.type==='firstchild'){const[k,v]=Object.entries(n.children).sort((a,b)=>a[1].order-b[1].order)[0];req.push(k);n=v;}
+ if(!n)return send('text/html; charset=utf-8','not found',404);
+ const h=fill(T('header'),req).replace(/(<body[^>]*>)/,(_,b)=>b+L(req));
+ send('text/html; charset=utf-8',h+`<div id="view"><div class="spinning">Loading view…</div><script>L.require('ui').then(ui=>ui.instantiateView('${n.action.path}'))</script></div>`+fill(T('footer'),req));
+}).listen(8099,'127.0.0.1',()=>console.log('http://127.0.0.1:8099'));

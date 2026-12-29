@@ -2,7 +2,7 @@ import sys,pathlib
 root=pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(root/'.android-tools/python-libs'))
 from lupa import LuaRuntime
-script=(root/'companion/node-import.lua').read_text(encoding='utf-8-sig')
+script=(root/'app/node-import.lua').read_text(encoding='utf-8-sig')
 def run(mode,valid=True,pending=False,anonymous=False):
  lua=LuaRuntime(unpack_returned_tuples=True)
  lua.execute('''
@@ -17,7 +17,7 @@ def run(mode,valid=True,pending=False,anonymous=False):
  function u:delete(c,id,k) if k then db[id][k]=nil else db[id]=nil end end
  function u:commit() committed=committed+1 end
  function u:load() end;function u:unload() end
- fs={access=function(p) return p=='/usr/share/passwall2/subscribe.lua' or files[p] end,chmod=function()end,remove=function(p) files[p]=nil end}
+ fs={access=function(p) return p=='/usr/share/passwall2/subscribe.lua' or files[p] end,chmod=function(_,m) assert(type(m)=='string' and m:match('^[0-7][0-7][0-7]$'),'bad mode') end,remove=function(p) files[p]=nil end}
  require=function(n) if n=='uci' then return {cursor=function()return u end} elseif n=='nixio.fs' then return fs else return {LOCK_PREFIX='/tmp/passwall2'} end end
  io.open=function(p,m) files[p]=true;return {write=function()end,close=function()end} end
  io.stderr={write=function(self,s) lastError=s end}
