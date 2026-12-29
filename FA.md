@@ -5,12 +5,12 @@
 <h3 align="center">داشبورد روتر و اپ‌های ویندوز و اندروید</h3>
 <p align="center" dir="rtl">یه پنل مدرن با آمار زنده مصرف اینترنت، مدیریت وی‌پی‌ان و مسیریابی مستقیم ایران.<br>روترت رو از پنل وب، ویندوز یا اندروید کنترل کن.</p>
 <p align="center">
-  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1"><img src="https://img.shields.io/badge/release-v1.1-29ba79" alt="Release v1.1"></a>
+  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2"><img src="https://img.shields.io/badge/release-v1.2-29ba79" alt="Release v1.2"></a>
   <img src="https://img.shields.io/badge/OpenWrt-25.12.5-1685c5" alt="OpenWrt 25.12.5">
   <img src="https://img.shields.io/badge/apps-Windows%20%7C%20Android-29ba79" alt="Windows and Android apps">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-697782" alt="Apache 2.0 license"></a>
 </p>
-<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1">📥 دانلود آخرین نسخه</a></p>
+<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2">📥 دانلود آخرین نسخه</a></p>
 <p align="center"><a href="english.md">English</a> · <a href="FA.md">فارسی</a></p>
 
 ---
@@ -31,7 +31,11 @@
 
 نصب خودکار Passwall فعلاً غیرفعاله و بسته‌های سازگار باید جدا نصب بشن. دقت آمار مصرف، مسیریابی ایران/WireGuard روی MF269، امنیت ترمینال و برگشت از نصب هنوز تأیید کامل نشده. اپ‌های ویندوز/اندروید همچنان فریمور RayWRT می‌خوان و نصب فقط تم رو قبول نمی‌کنن. ارتقای درجا از آرشیو آزمایشی قبلی پشتیبانی نمی‌شه. [جزئیات ریلیز به فارسی و انگلیسی](RELEASE_NOTES_THEME_v1.1.0.md)
 
-## 🆕 تغییرات نسخهٔ ۱.۱
+## 🆕 تغییرات نسخهٔ ۱.۲
+
+اپ ویندوز و اندروید با ظاهر تازهٔ Liquid Glass، فارسی و انگلیسی، از نو ساخته شدن. پنل روتر هم صفحهٔ VPN ROUTING، پشتیبانی از OpenVPN و AmneziaWG و قطع اینترنت هر دستگاه رو گرفته. این نسخه فریمور جدید نداره و فریمور پایه همون ۱.۱ هست؛ پنل جدید با `raywrt-glass.tar.gz` نصب می‌شه. [همهٔ تغییرات و روش نصب](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2).
+
+## تغییرات نسخهٔ ۱.۱
 
 مشکل اینترنت بعد از بوت با حفظ تنظیمات، وقتی تونل هرگز وصل نشده یا با keepalive فعال دیگر پاسخ نمی‌دهد، رفع شد: تا اتصال تونل، ترافیک از اینترنت معمولی می‌رود؛ این قابلیت قطع اینترنت هنگام خرابی VPN نیست. مشکل آمار مصرف بعد از نصب و نمودار اینترنت هم رفع شد. دریافت اطلاعات اضافی کمتر شده و رفرش سریع مثل قبل است. اپ‌ها فریمور <span dir="ltr">RayWRT</span> را بررسی می‌کنند؛ ذخیرهٔ وای‌فای <span dir="ltr">WPA2/WPA3</span> و پایداری اتصال بهتر شده. [جزئیات تغییرات فارسی و انگلیسی](RELEASE_NOTES_v1.1.md)
 
@@ -129,23 +133,25 @@
 | 🌐 <span dir="ltr">Passwall 2</span> | روشن/خاموش، عوض کردن نود، اضافه کردن لینک نود یا سابسکریپشن، آپدیت دستی سابسکریپشن‌ها، حذف کانفیگ‌هایی که امکان حذفشون هست و باز کردن <span dir="ltr">LuCI</span>. |
 | 🛡️ <span dir="ltr">WireGuard</span> | دیدن، وصل و قطع کردن تونل‌ها؛ وارد کردن فایل <code dir="ltr">.conf</code> یا متن کانفیگ؛ اضافه کردن رابط واردشده به <span dir="ltr">zone</span> فایروال <span dir="ltr">WAN</span> و هماهنگ کردن تونل انتخاب‌شده با <span dir="ltr">Iran Direct</span>. |
 | 🧰 ابزارهای روتر | تست ۱۵ مقصد تنظیم‌شده، مدیریت <span dir="ltr">Wi-Fi</span> در باندهای ۲٫۴ و ۵ گیگاهرتز، تغییر اسم شبکه و رمز و ریبوت با تأیید. |
-| 🎨 ظاهر | پنل‌های تیره و مناسب اندازه صفحه، بررسی دوره‌ای اتصال و لینک سازنده؛ ویندوز پنجره بدون حاشیه و قابل جابه‌جایی، نسخه <span dir="ltr">portable</span> و نصب‌کننده داره. |
+| 🎨 ظاهر | ظاهر Liquid Glass یکسان در ویندوز و اندروید، فارسی و انگلیسی، روشن و تیره. |
 
 هر دو برنامه اطلاعات واقعی <span dir="ltr">UCI</span> و <span dir="ltr">ubus</span> رو با <span dir="ltr">SSH</span> از روتر می‌گیرن. مجموعه ۱۵ مقصد شامل سایت <span dir="ltr">OpenWrt</span> و سرورهای بازی اروپاست<span dir="ltr">. SSH Connected</span> یعنی اتصال <span dir="ltr">SSH</span> برقرار شده و <span dir="ltr">WireGuard Connected</span> یعنی رابط فعاله؛ هیچ‌کدوم به‌تنهایی اینترنت یا <span dir="ltr">handshake</span> رو تأیید نمی‌کنن.
 
 برای استفاده، <span dir="ltr">SSH</span> و دسترسی کافی روی روتر لازمه. برنامه تونل رو روی روتر مدیریت می‌کنه و روی خود گوشی یا کامپیوتر <span dir="ltr">VPN</span> ایجاد نمی‌کنه.
 
-عکس‌های زیر از برنامه ویندوز هستن؛ برنامه اندروید هم همین بخش‌های اصلی رو داره.
+عکس‌های زیر از نسخهٔ ۱.۱ برنامه ویندوز هستن و ظاهر نسخهٔ ۱.۲ فرق کرده؛ برنامه اندروید هم همین بخش‌های اصلی رو داره.
 
 <p><img src="docs/screenshots/windows-passwall.png" alt="Passwall ویندوز" width="360"> <img src="docs/screenshots/windows-router-tools.png" alt="ابزارهای روتر در ویندوز" width="360"></p>
 
 ## 📥 دانلود
 
 1. [فریمور گوگل وای‌فای <span dir="ltr">Gale</span> — <span dir="ltr">OpenWrt 25.12.5</span>](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/raywrt-1.1.0-gale-sysupgrade.bin)
-2. [نصب‌کننده ویندوز ۶۴ بیتی](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/RayWRT-v1.1-Windows-x64-Setup.exe)
-3. [اپ یونیورسال اندروید — اندروید ۸ به بالا](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/RayWRT-v1.1-Android-universal.apk)
+2. [نصب‌کننده ویندوز ۶۴ بیتی](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/RayWRT-v1.2-Windows-x64-Setup.exe)
+3. [اپ یونیورسال اندروید — اندروید ۸ به بالا](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/RayWRT-v1.2-Android-universal.apk)
 
-[توضیحات انتشار و هش <span dir="ltr">SHA256</span> فایل‌ها](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
+4. [پنل جدید روتر، RayWRT Glass — فقط <span dir="ltr">Gale</span>](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/raywrt-glass.tar.gz)
+
+توضیحات انتشار و هش <span dir="ltr">SHA256</span>: [اپ‌ها و پنل، ۱.۲](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2) · [فریمور، ۱.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
 
 ## 🚀 چطور نصب کنم؟
 
@@ -210,7 +216,7 @@ Get-FileHash .\raywrt-1.1.0-gale-sysupgrade.bin -Algorithm SHA256
 
 ویندوز از <code dir="ltr">companion/RayWRT.Companion.csproj</code> با <span dir="ltr">SDK</span> مشخص‌شده ساخته می‌شه. برای اندروید هم [راهنما](android/README.md) و <code dir="ltr">android/build.ps1</code> رو ببین؛ اسکریپت ابزارها رو می‌گیره و یه کلید امضای محلی می‌سازه. کلیدها، بکاپ‌ها و کش ساخت وارد <span dir="ltr">Git</span> نمی‌شن.
 
-📥 فایل <span dir="ltr">sysupgrade</span>، نصب‌کننده ویندوز و <span dir="ltr">APK</span> یونیورسال اندروید توی [<span dir="ltr">GitHub Releases</span>](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1) هستن. هش <span dir="ltr">SHA256</span> هر فایل هم توی توضیحات انتشار هست.
+📥 فایل <span dir="ltr">sysupgrade</span>، نصب‌کننده ویندوز و <span dir="ltr">APK</span> یونیورسال اندروید توی <span dir="ltr">GitHub Releases</span> هستن ([فریمور ۱.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)، [اپ‌ها ۱.۲](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2)). هش <span dir="ltr">SHA256</span> هر فایل هم توی توضیحات انتشار هست.
 
 ## 🙏 مجوز و تشکر از پروژه‌های دیگه
 

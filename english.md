@@ -5,12 +5,12 @@
 <h3 align="center">OpenWrt Router Dashboard &amp; Companion Apps</h3>
 <p align="center">A modern LuCI interface with live traffic stats, VPN controls and Iran Direct routing.<br>Manage your router from the web panel, Windows or Android.</p>
 <p align="center">
-  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1"><img src="https://img.shields.io/badge/release-v1.1-29ba79" alt="Release v1.1"></a>
+  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2"><img src="https://img.shields.io/badge/release-v1.2-29ba79" alt="Release v1.2"></a>
   <img src="https://img.shields.io/badge/OpenWrt-25.12.5-1685c5" alt="OpenWrt 25.12.5">
   <img src="https://img.shields.io/badge/apps-Windows%20%7C%20Android-29ba79" alt="Windows and Android apps">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-697782" alt="Apache 2.0 license"></a>
 </p>
-<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1">📥 Download the latest release</a></p>
+<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2">📥 Download the latest release</a></p>
 <p align="center"><a href="english.md">English</a> · <a href="FA.md">فارسی</a></p>
 
 ---
@@ -33,7 +33,11 @@ The theme archive installs on existing OpenWrt without a sysupgrade or reboot. B
 
 Passwall automatic installation is disabled in the MF269 theme release; compatible third-party packages must be installed separately. Controlled traffic accuracy, MF269 Iran Direct/WireGuard, terminal security and rollback acceptance remain unverified. Companion apps still require RayWRT firmware and reject theme-only installations. Existing preview installs cannot be upgraded in place with this installer. [Bilingual theme release notes](RELEASE_NOTES_THEME_v1.1.0.md).
 
-## 🆕 What’s new in v1.1
+## 🆕 What’s new in v1.2
+
+The Windows and Android apps are rebuilt with a shared Liquid Glass interface in English and Persian. The router panel gains VPN ROUTING, OpenVPN and AmneziaWG support, and per-device internet pause. There is no new firmware image: the base firmware is still v1.1, and the new panel installs from `raywrt-glass.tar.gz`. [All changes and install steps](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2).
+
+## What’s new in v1.1
 
 Fixed preserved-settings boot recovery when the selected WireGuard peer never handshakes or stalls with keepalive enabled (temporary WAN fallback, not a kill switch), boot/upgrade usage totals and the Internet chart; reduced unused dashboard data requests while keeping fast refresh. Apps now verify RayWRT firmware, fix WPA2/WPA3 Wi-Fi saving, and improve connection stability. [Full English / Persian release notes](RELEASE_NOTES_v1.1.md).
 
@@ -125,21 +129,23 @@ Results show ping, packet loss, reply counts, and the average and range across e
 | 🌐 Passwall 2 | Enable/disable, switch nodes, add a node link or subscription, manually update subscriptions, delete eligible configurations, and open LuCI. |
 | 🛡️ WireGuard | View/connect/disconnect tunnels; import a `.conf` file or pasted configuration; assign the imported interface to the WAN firewall zone; synchronize the selected tunnel with RayWRT Iran Direct routing. |
 | 🧰 Router tools | Test the 15 configured diagnostic endpoints, manage 2.4/5 GHz Wi-Fi, change SSID/password, and confirm reboot. |
-| 🎨 Design | Dark responsive panels, connection heartbeat, author link; Windows has a draggable borderless window and portable/per-user install options. |
+| 🎨 Design | The same Liquid Glass interface on Windows and Android, in English and Persian, light and dark. |
 
 Both apps read real UCI/ubus state through SSH. The 15-endpoint set includes the OpenWrt website alongside EU game endpoints. SSH Connected describes the session; WireGuard Connected describes interface state, not Internet access or handshake. Apps need sufficient router permissions and manage router tunnels rather than creating a local phone/PC VPN.
 
-The supplied application screenshots show Windows; Android provides the same main control areas.
+These screenshots show the v1.1 Windows app; v1.2 has a new design, the same on Windows and Android.
 
 <p><img src="docs/screenshots/windows-passwall.png" alt="Windows Passwall controls" width="360"> <img src="docs/screenshots/windows-router-tools.png" alt="Windows router tools" width="360"></p>
 
 ## 📥 Downloads
 
 1. [Google WiFi Gale sysupgrade — OpenWrt 25.12.5](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/raywrt-1.1.0-gale-sysupgrade.bin)
-2. [Windows x64 installer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/RayWRT-v1.1-Windows-x64-Setup.exe)
-3. [Android universal APK — Android 8+](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/RayWRT-v1.1-Android-universal.apk)
+2. [Windows x64 installer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/RayWRT-v1.2-Windows-x64-Setup.exe)
+3. [Android universal APK — Android 8+](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/RayWRT-v1.2-Android-universal.apk)
 
-[Release notes and SHA256 checksums](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
+4. [New router panel, RayWRT Glass — Gale only](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/raywrt-glass.tar.gz)
+
+Release notes and SHA256 checksums: [apps and panel, v1.2](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2) · [firmware, v1.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
 
 ## 🚀 Installation
 
@@ -172,13 +178,13 @@ Compare the result with the firmware SHA256 in the [GitHub Release notes](https:
 
 ### Windows app
 
-1. Download `RayWRT-v1.1-Windows-x64-Setup.exe` and run the installer on Windows x64.
+1. Download `RayWRT-v1.2-Windows-x64-Setup.exe` and run the installer on Windows x64.
 2. Open RayWRT, enter your router's LAN address, SSH username (usually `root`), and password, then connect.
 3. Compare the displayed SSH fingerprint with your router's known fingerprint before accepting it. Your computer must be able to reach the router and SSH must be enabled.
 
 ### Android app
 
-1. Download `RayWRT-v1.1-Android-universal.apk` on a device running Android 8 or newer.
+1. Download `RayWRT-v1.2-Android-universal.apk` on a device running Android 8 or newer.
 2. Allow **Install unknown apps** for the browser or file manager used to open the APK, then install it. You can disable that permission afterward.
 3. Join the router's network, open RayWRT, enter its SSH address/username/password, and verify the fingerprint before connecting.
 
@@ -190,6 +196,8 @@ The apps control the router; installing an app does not flash firmware or create
 | --- | --- |
 | `htdocs/`, `ucode/`, `root/`, `Makefile` | LuCI interface, templates, backend helpers, services, ACLs, and package metadata |
 | `companion/` | Windows application source and installer |
+| `app/` | Interface shared by both apps |
+| `glass/` | RayWRT Glass router panel, installer and tests |
 | `android/` | Android source, build script, tests, and library license notices |
 | `tests/` | Router-related fixture tests |
 | `release/raywrt-1.1.0-gale/` | Pinned build inputs and frozen firmware package source |
@@ -197,7 +205,7 @@ The apps control the router; installing an app does not flash firmware or create
 
 Follow [the Gale guide](BUILD_GALE_1.1.0.md) and [portable Linux build guide](release/raywrt-1.1.0-gale/BUILD.md) in Ubuntu/WSL2. Keep pinned OpenWrt/feed revisions and profile `google_wifi`. Expected image: `raywrt-1.1.0-gale-sysupgrade.bin`. Back up before upgrading and follow [Gale recovery preparation](release/raywrt-1.1.0-gale/GALE_RECOVERY.md); verify metadata and SHA256. Fresh stock APs use `RayWRT` on both bands; custom SSIDs are preserved on upgrade.
 
-Build Windows with `companion/RayWRT.Companion.csproj` and its .NET SDK. See [Android instructions](android/README.md) and `android/build.ps1`; the script obtains tools and creates a local signing key. Signing keys, backups, and build caches are excluded from Git. Get the sysupgrade, Windows x64 installer, and Android universal APK from [GitHub Releases](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1). SHA256 checksums are provided in the release notes.
+Build Windows with `companion/RayWRT.Companion.csproj` and its .NET SDK. See [Android instructions](android/README.md) and `android/build.ps1`; the script obtains tools and creates a local signing key. Signing keys, backups, and build caches are excluded from Git. Get the sysupgrade, Windows x64 installer, and Android universal APK from GitHub Releases ([firmware v1.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1), [apps v1.2](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2)). SHA256 checksums are provided in the release notes.
 
 ## 🙏 License and credits
 
