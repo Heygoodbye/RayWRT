@@ -1,12 +1,9 @@
 #!/bin/sh
 # Read-only RayWRT firmware identity check. Do not pin mutable build contents.
 set -eu
-deny() { echo "RayWRT firmware could not be verified: $1. Stock OpenWrt and theme-only installations are not supported by this app." >&2; exit 1; }
-[ -s /rom/etc/config/raywrt ] || deny 'RayWRT configuration is missing from the firmware image (/rom/etc/config/raywrt)'
-[ -s /rom/usr/libexec/raywrt-tools ] || deny 'RayWRT tools are missing from the firmware image (/rom/usr/libexec/raywrt-tools)'
-branded=0
-for header in /rom/usr/share/ucode/luci/template/themes/raywrt/header.ut /rom/usr/lib/lua/luci/view/themes/raywrt/header.htm; do
-    if [ -r "$header" ] && grep -q 'RayWRT' "$header"; then branded=1; break; fi
-done
-[ "$branded" = 1 ] || deny 'RayWRT branding is missing from the firmware image'
+deny() { echo "RayWRT firmware could not be verified: $1. This app needs a router with RayWRT." >&2; exit 1; }
+# RayWRT may be part of the image (/rom) or put back after a plain OpenWrt upgrade.
+[ -s /etc/config/raywrt ] || deny 'RayWRT configuration is missing (/etc/config/raywrt)'
+[ -s /usr/libexec/raywrt-tools ] || deny 'RayWRT tools are missing (/usr/libexec/raywrt-tools)'
+grep -qs 'RayWRT' /usr/share/ucode/luci/template/themes/raywrt/header.ut /usr/lib/lua/luci/view/themes/raywrt/header.htm || deny 'the RayWRT theme is missing'
 printf 'RAYWRT_FIRMWARE_OK\n'

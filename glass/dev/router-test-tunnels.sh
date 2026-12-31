@@ -25,7 +25,7 @@ cat >bin/ubus <<'EOF'
 case "$2" in
  network.interface.wan) echo '{"up":true,"uptime":500,"l3_device":"wan","route":[{"target":"0.0.0.0","nexthop":"203.0.113.1"}]}';;
  network.interface.ovpn) echo '{"up":true,"uptime":500,"l3_device":"tun0","route":[]}';;
- network.interface.meli) echo '{"up":true,"uptime":500,"l3_device":"meli","route":[]}';;
+ network.interface.wgtest) echo '{"up":true,"uptime":500,"l3_device":"wgtest","route":[]}';;
  *) exit 1;;
 esac
 EOF
@@ -46,8 +46,8 @@ pair() {
   $R ip link set $2 netns $3; port=$((port+2))
 }
 pair br-lan a0 rwuA; pair wan b0 rwuB
-for d in meli awg0 tun0; do $R ip link add $d type wireguard; done
-$R sh -c 'ip addr add 192.168.78.1/24 dev br-lan; ip addr add 203.0.113.2/24 dev wan; for d in br-lan wan meli awg0 tun0; do ip link set $d up; done; ip addr add 10.9.0.2/24 dev meli; ip addr add 10.8.0.2/24 dev tun0; ip addr add 10.2.0.2/32 dev awg0; ip route add default via 203.0.113.1 dev wan metric 100; echo 1 >/proc/sys/net/ipv4/ip_forward'
+for d in wgtest awg0 tun0; do $R ip link add $d type wireguard; done
+$R sh -c 'ip addr add 192.168.78.1/24 dev br-lan; ip addr add 203.0.113.2/24 dev wan; for d in br-lan wan wgtest awg0 tun0; do ip link set $d up; done; ip addr add 10.9.0.2/24 dev wgtest; ip addr add 10.8.0.2/24 dev tun0; ip addr add 10.2.0.2/32 dev awg0; ip route add default via 203.0.113.1 dev wan metric 100; echo 1 >/proc/sys/net/ipv4/ip_forward'
 ip netns exec rwuA sh -c 'ip addr add 192.168.78.5/24 dev a0; ip link set lo up; ip link set a0 up; ip route add default dev a0'
 ip netns exec rwuB sh -c 'ip link set lo up; ip addr add 203.0.113.1/24 dev b0; ip addr add 2.144.0.9/32 dev lo; ip addr add 2.144.0.10/32 dev lo; ip addr add 1.1.1.1/32 dev lo; ip addr add 8.8.8.8/32 dev lo; ip link set b0 up; ip route add 192.168.78.0/24 dev b0'
 cp /etc/raywrt/iran-routed-ipv4.txt data/; date +%s >data/iran-routed-ipv4.updated
@@ -56,23 +56,24 @@ raywrt.wireguard_split.wan_interface=wan
 network.wan=interface
 network.wan.proto=dhcp'
 db() { printf '%s\n' "$base" "$@" >db; }
+job() { d=run/raywrt-wg-split; echo "$1" >$d/action; : >$d/request; echo 1-1 >$d/job_id; echo starting >$d/state; $S worker 1-1; }
 S="$R ./split"; route() { $S check $1 | cut -d, -f2,3; }; st() { $S status | sed -n "s/^$1=//p"; }
 echo 10 >age; : >awgs
 
 # AmneziaWG as an OpenWrt interface
-db network.meli=interface network.meli.proto=amneziawg network.p1=amneziawg_meli network.p1.allowed_ips=0.0.0.0/0 network.p1.public_key=KEY raywrt.wireguard_split.interface=meli
-$R ip route add default dev meli
-$S apply; ok awgif "$(st state)/$(st kind)/$(route 2.144.0.9)/$(route 1.1.1.1)" "active/amneziawg/wan,iran/meli,default"
+db network.wgtest=interface network.wgtest.proto=amneziawg network.p1=amneziawg_wgtest network.p1.allowed_ips=0.0.0.0/0 network.p1.public_key=KEY raywrt.wireguard_split.interface=wgtest
+$R ip route add default dev wgtest
+$S apply; ok awgif "$(st state)/$(st kind)/$(route 2.144.0.9)/$(route 1.1.1.1)" "active/amneziawg/wan,iran/wgtest,default"
 echo 900 >age; ok awgstale "$(st state)" needs-attention; echo 10 >age
-$S cleanup; $R ip route del default dev meli
+$S cleanup; $R ip route del default dev wgtest
 
 # AWG Auto: awg0 is unknown to OpenWrt and uses two half routes
 echo awg0 >awgs; db; ok awgfound "$($S tunnels | grep awg0)" "tunnel=awg0,awg-device,ready"
 $S configure awg0 wan >/dev/null; ok awgcfg "$?/$(sed -n 's/.*split.kind=//p' db)" 0/awg-device
 $S apply; ok awgidle "$(st state)/$($R nft list tables | grep -c wg_split)" needs-attention/0
-$S worker_enable >o 2>&1; ok awgnotdefault "$?/$(cat run/raywrt-wg-split/state)" 1/failed
+job enable >o 2>&1; ok awgnotdefault "$?/$(cat run/raywrt-wg-split/state)" 1/failed
 $R sh -c 'ip route add 0.0.0.0/1 dev awg0; ip route add 128.0.0.0/1 dev awg0'
-$S worker_enable >o 2>&1; ok awgon "$?/$(st state)/$(route 2.144.0.9)/$(route 1.1.1.1)" "0/active/wan,iran/awg0,default"
+job enable >o 2>&1; ok awgon "$?/$(st state)/$(route 2.144.0.9)/$(route 1.1.1.1)" "0/active/wan,iran/awg0,default"
 echo firewall.awg_ks.target=REJECT >>db; ok awgks "$(st warnings)" awg-killswitch
 : >awgs; $R ip link set awg0 down; ok awggone "$(st kind)/$(st state)" awg-device/needs-attention
 $S apply; ok awgremoved "$($R nft list tables | grep -c wg_split)" 0; $S cleanup
@@ -81,7 +82,7 @@ $S apply; ok awgremoved "$($R nft list tables | grep -c wg_split)" 0; $S cleanup
 mkdir sys/tun0; echo 1 >sys/tun0/tun_flags; echo 1 >sys/tun0/carrier
 db; ok ovfound "$($S tunnels | grep tun0)" "tunnel=tun0,openvpn,ready"
 $R sh -c 'ip route add 0.0.0.0/1 dev tun0; ip route add 128.0.0.0/1 dev tun0'
-$S configure tun0 wan >/dev/null; $S worker_enable >o 2>&1; ok ovon "$?/$(st state)/$(st handshake_age)/$(route 2.144.0.9)/$(route 1.1.1.1)" "0/active/none/wan,iran/tun0,default"
+$S configure tun0 wan >/dev/null; job enable >o 2>&1; ok ovon "$?/$(st state)/$(st handshake_age)/$(route 2.144.0.9)/$(route 1.1.1.1)" "0/active/none/wan,iran/tun0,default"
 echo 0 >sys/tun0/carrier; ok ovdown "$(st state)" needs-attention; echo 1 >sys/tun0/carrier
 db network.ovpn=interface network.ovpn.proto=none; ok ovif "$($S tunnels | tr '\n' ' ')" "tunnel=ovpn,openvpn,ready tunnel=passwall2,passwall2,off "
 $S configure ovpn wan >/dev/null; $S apply; ok ovifon "$(st state)/$(route 2.144.0.9)" active/wan,iran
@@ -118,10 +119,10 @@ EOF
 }
 psw_stop() { for c in dstnat nat_output mangle_prerouting mangle_output; do for h in $($R nft -a list chain inet passwall2 $c | grep PSW2_ | awk -F '# handle ' '{print $2}'); do $R nft delete rule inet passwall2 $c handle $h; done; done; for h in $($R nft -a list chains | grep 'chain PSW2_' | awk -F '# handle ' '{print $2}'); do $R nft delete chain inet passwall2 handle $h; done; $R nft delete set inet passwall2 psw2_direct; }
 udp() { $R nft list chain inet passwall2 mangle_prerouting | sed -n 's/.*counter packets \([0-9]*\) .*jump PSW2_MANGLE/\1/p'; }
-db; $S configure passwall2 wan >/dev/null; $S worker_enable >o 2>&1; ok pwoff "$?/$(grep -c 'not running' o)" 1/1
+db; $S configure passwall2 wan >/dev/null; job enable >o 2>&1; ok pwoff "$?/$(grep -c 'not running' o)" 1/1
 psw_start; sleep 1; ok pwbefore "$(get 2.144.0.9)/$(get 1.1.1.1)/$(rget 2.144.0.9)" proxy/proxy/proxy
 before=$($R nft list table inet passwall2 | sed 's/packets [0-9]* bytes [0-9]*//')
-$S worker_enable >o 2>&1; ok pwon "$?/$(st state)/$(st kind)" 0/active/passwall2
+job enable >o 2>&1; ok pwon "$?/$(st state)/$(st kind)" 0/active/passwall2
 ok pwroute "$(get 2.144.0.9)/$(get 1.1.1.1)/$(rget 2.144.0.9)/$(rget 1.1.1.1)" wan/proxy/wan/proxy
 u0=$(udp); ip netns exec rwuA timeout 1 nslookup x.test 2.144.0.9 >/dev/null 2>&1; u1=$(udp); ip netns exec rwuA timeout 1 nslookup x.test 8.8.8.8 >/dev/null 2>&1; u2=$(udp)
 ok pwudp "$((u1-u0))/$([ $((u2-u1)) -gt 0 ] && echo proxied)" 0/proxied
@@ -131,6 +132,6 @@ $S apply; $S apply; ok pwonce "$($R nft list table inet passwall2 | grep -c 'com
 psw_stop; ok pwstopped "$(st state)" needs-attention; psw_start; ok pwrestart "$(get 2.144.0.9)/$(get 1.1.1.1)" wan/proxy
 $R nft delete table inet passwall2; psw_start; ok pwlost "$(st state)" needs-attention; $S apply; ok pwback "$(st state)/$(get 2.144.0.9)" active/wan
 $S cleanup; ok pwclean "$([ "$($R nft list table inet passwall2 | sed 's/packets [0-9]* bytes [0-9]*//')" = "$before" ] && echo same)/$(get 2.144.0.9)" same/proxy
-db raywrt.wireguard_split.interface=meli network.meli=interface network.meli.proto=wireguard; ok pwwarn "$(st warnings)" passwall-running
+db raywrt.wireguard_split.interface=wgtest network.wgtest=interface network.wgtest.proto=wireguard; ok pwwarn "$(st warnings)" passwall-running
 ok badname "$($S configure 'x;y' wan 2>&1)" "Choose an existing VPN tunnel."
 echo "PASS $pass FAIL $fail"

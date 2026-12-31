@@ -42,6 +42,7 @@ return view.extend({
 			warn: E('div', {}),
 			list: E('div', { class: 'gl-vpns', role: 'radiogroup', 'aria-label': 'VPN' }),
 			vpnState: E('span', { class: 'gl-pill' }, 'Checking'),
+			stop: E('button', { type: 'button', class: 'btn cbi-button-negative', hidden: '', click: () => this.choose('off') }, 'Stop and turn off'),
 			vpnLog: E('pre', { class: 'gl-log', hidden: '', role: 'status' }),
 			name: E('input', { type: 'text', maxlength: 40, placeholder: 'Proton Netherlands', autocomplete: 'off' }),
 			conf: E('textarea', { spellcheck: 'false', autocomplete: 'off', placeholder: '[Interface]\nPrivateKey = …', input: () => this.sniff() }),
@@ -63,7 +64,7 @@ return view.extend({
 			E('p', {}, 'Choose which VPN the whole network uses. Iranian sites can go straight out.'),
 			E('section', { class: 'rw-card' }, [
 				E('div', { class: 'gl-cardhead' }, [E('h2', {}, 'VPN'), ui.vpnState]),
-				ui.list, ui.vpnLog,
+				ui.list, ui.vpnLog, ui.stop,
 				E('details', { class: 'gl-add' }, [
 					E('summary', {}, 'Add a VPN'),
 					E('p', { class: 'gl-note' }, 'Use a WireGuard or AmneziaWG .conf file, or an OpenVPN .ovpn file, for example from Proton VPN. You can change how a WireGuard file connects later. AmneziaWG files always use their own settings.'),
@@ -128,6 +129,7 @@ return view.extend({
 	showVpns(text) {
 		const head = pairs(text), items = text.split('\n').filter(l => l.startsWith('vpn=')).map(l => { const [id, kind, ...name] = l.slice(4).split(','); return { id, kind, name: name.join(',') }; });
 		this.active = head.active;
+		this.moving = head.switching || '';
 		const act = (label, title, run) => E('button', { type: 'button', class: 'btn gl-del', title, 'aria-label': title, click: () => this.guard(run, this.ui.vpnLog) }, label);
 		const row = (id, name, note, removable, kind) => E('div', { class: 'gl-vpn' }, [
 			E('button', { type: 'button', role: 'radio', 'aria-checked': String(id === head.active), click: () => this.choose(id) }, [E('strong', {}, name), E('small', {}, note)]),
@@ -138,13 +140,21 @@ return view.extend({
 		this.ui.list.replaceChildren(row('off', 'OFF', 'No VPN. Everything goes out directly.'), ...items.map(x => row(x.id, x.name, KINDS[x.kind] || x.kind, x.id.startsWith('cfg:'), x.kind)));
 		const using = items.find(x => x.id === head.active);
 		const direct = head.link === 'direct', broken = direct || head.link === 'reconnecting' || (using?.kind === 'wireguard-auto' && head.engine !== 'connected');
-		this.ui.vpnState.textContent = !using ? 'Off' : direct ? 'Reconnecting, internet is direct for now' : broken ? 'Reconnecting' : 'On, ' + using.name;
-		this.ui.vpnState.className = 'gl-pill ' + (!using ? '' : broken ? 'gl-warm' : 'gl-ok');
+		const goal = this.moving !== 'off' && items.find(x => x.id === this.moving);
+		this.ui.stop.hidden = !goal && !broken;
+		this.ui.vpnState.textContent = goal ? 'Connecting to ' + goal.name : !using ? 'Off' : direct ? 'Reconnecting, internet is direct for now' : broken ? 'Reconnecting' : 'On, ' + using.name;
+		this.ui.vpnState.className = 'gl-pill ' + (goal ? 'gl-warm' : !using ? '' : broken ? 'gl-warm' : 'gl-ok');
 	},
 
 	choose(id) {
-		if (id === this.active) return;
-		return this.guard(() => this.job('vpn_select', id), this.ui.vpnLog);
+		if (id === this.active && !this.moving) return;
+		const { stop, vpnLog } = this.ui;
+		if (!this.working) { stop.hidden = id === 'off'; return this.guard(() => this.job('vpn_select', id), vpnLog); }
+		if (id !== 'off') return;
+		// Something is still running: OFF goes ahead of it, and that job reports the result.
+		stop.disabled = true;
+		vpnLog.hidden = false; vpnLog.textContent = 'Turning the VPN off…';
+		return run('vpn_select', 'off').then(() => { stop.hidden = true; }, e => { vpnLog.textContent = e.message; }).then(() => { stop.disabled = false; });
 	},
 
 	async readFile(file) {
@@ -189,7 +199,8 @@ return view.extend({
 		if (this.working) return;
 		this.working = true;
 		this.logBox = box;
-		const buttons = [...this.page.querySelectorAll('button')];
+		// Stop and OFF must work while the router is still trying.
+		const off = this.ui.list.querySelector('button'), buttons = [...this.page.querySelectorAll('button')].filter(b => b !== this.ui.stop && b !== off);
 		buttons.forEach(b => { b.disabled = true; });
 		try { await action(); }
 		catch (e) { this.say(e.message); }
@@ -214,7 +225,7 @@ return view.extend({
 
 	async job(action, ...args) {
 		this.say({ enable: 'Starting the routes…', refresh: 'Downloading the Iran list…' }[action] || 'Switching the VPN…');
-		const id = pairs(await run(action, ...args)).job_id;
+		await run(action, ...args);
 		let missed = 0;
 		for (let i = 0; i < 260; i++) {
 			await wait(1500);
@@ -222,7 +233,7 @@ return view.extend({
 			const text = await L.resolveDefault(run('progress'), null);
 			if (text === null) { if (++missed > 40) throw new Error('Lost contact with the router. Reload the page to see the result.'); continue; }
 			const [head, log = ''] = text.split('--LOG--'), p = pairs(head);
-			if (p.job_id !== id) continue;
+			// Stop hands the running job a new goal, so follow whatever is newest.
 			if (log.trim()) this.say(log);
 			if (p.state === 'success') return;
 			if (p.state === 'failed') throw new Error(log.trim() || 'The task failed on the router.');

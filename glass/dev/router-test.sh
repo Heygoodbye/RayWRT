@@ -17,12 +17,12 @@ cat >bin/uci <<EOF
 [ "\$1" = -q ] && shift
 case "\$1 \$2" in
  "get raywrt.wireguard_split.enabled") cat $T/en;;
- "get raywrt.wireguard_split.interface") echo meli;;
+ "get raywrt.wireguard_split.interface") echo wgtest;;
  "get raywrt.wireguard_split.wan_interface") echo wan;;
- "get network.meli.proto") echo wireguard;;
+ "get network.wgtest.proto") echo wireguard;;
  "get network.p1.allowed_ips") if [ -f $T/nopeer ]; then echo 10.0.0.0/8; else echo 0.0.0.0/0; fi;;
  "get network.p1.public_key") echo KEY;;
- "show network") echo network.p1=wireguard_meli;;
+ "show network") echo network.p1=wireguard_wgtest;;
  *) exit 1;;
 esac
 EOF
@@ -50,8 +50,8 @@ pair() {
   $R $WG set $2 private-key k2 listen-port $((port+1)) peer $p1 allowed-ips 0.0.0.0/0 endpoint 127.0.0.1:$port
   $R ip link set $2 netns $3; port=$((port+2))
 }
-pair br-lan a0 rwtA; pair wan b0 rwtB; pair meli m1 rwtB
-$R sh -c 'ip addr add 192.168.77.1/24 dev br-lan; ip addr add 203.0.113.2/24 dev wan; ip addr add 10.99.0.2/16 dev meli; for d in br-lan wan meli; do ip link set $d up; done; ip route add default dev meli; echo 1 >/proc/sys/net/ipv4/ip_forward'
+pair br-lan a0 rwtA; pair wan b0 rwtB; pair wgtest m1 rwtB
+$R sh -c 'ip addr add 192.168.77.1/24 dev br-lan; ip addr add 203.0.113.2/24 dev wan; ip addr add 10.99.0.2/16 dev wgtest; for d in br-lan wan wgtest; do ip link set $d up; done; ip route add default dev wgtest; echo 1 >/proc/sys/net/ipv4/ip_forward'
 ip netns exec rwtA sh -c 'ip addr add 192.168.77.5/24 dev a0; ip link set a0 up; ip route add default dev a0'
 ip netns exec rwtB sh -c 'ip link set lo up; ip addr add 203.0.113.1/24 dev b0; ip addr add 2.144.0.9/32 dev lo; ip link set b0 up; ip route add 192.168.77.0/24 dev b0'
 S="$R ./raywrt-wireguard-split"
@@ -61,15 +61,15 @@ route() { $S check $1 | cut -d, -f2,3; }
 
 $S apply; ok apply $? 0
 ok iran "$(route 2.144.0.9)" wan,iran
-ok foreign "$(route 1.1.1.1)" meli,default
+ok foreign "$(route 1.1.1.1)" wgtest,default
 ok active "$($S status | sed -n 's/^state=//p')" active
 $S custom_set direct 8.8.8.8,9.9.9.0/24 >out; ok cset $? 0
 ok direct "$(route 8.8.8.8)" wan,custom-direct; ok directnet "$(route 9.9.9.200)" wan,custom-direct
 $S custom_set vpn 2.144.0.9,192.168.1.0/24 >out; ok skipmsg "$(grep -c skipped out)" 1
-ok vpnover "$(route 2.144.0.9)" meli,custom-vpn; ok iranrest "$(route 2.144.0.10)" wan,iran
+ok vpnover "$(route 2.144.0.9)" wgtest,custom-vpn; ok iranrest "$(route 2.144.0.10)" wan,iran
 $S custom_set direct 'x;reboot' 2>/dev/null; ok inject $? 2
 $S custom_set direct 999.1.1.1 2>/dev/null; ok badip $? 2; ok kept "$(route 8.8.8.8)" wan,custom-direct
-$S custom_set direct '' >/dev/null; $S custom_set vpn '' >/dev/null; ok cleared "$(route 8.8.8.8)" meli,default
+$S custom_set direct '' >/dev/null; $S custom_set vpn '' >/dev/null; ok cleared "$(route 8.8.8.8)" wgtest,default
 $S check '-x' 2>/dev/null; ok checkarg $? 2
 ok forward "$(ip netns exec rwtA ping -c3 -W2 -q 2.144.0.9 | grep -c '3 packets received')" 1
 
@@ -84,7 +84,7 @@ start; stopd -KILL; $R nft delete table ip raywrt_wg_split
 start; ok relock "$(route 2.144.0.9)" wan,iran; stopd
 touch nopeer; start; kill -0 "$dpid" 2>/dev/null; ok nopeer "$?/$(cat d.log)" "0/"; stopd; rm nopeer
 echo 900 >age; start; ok fallback "$($R ip route show default | head -1 | grep -c 'dev wan')" 1; stopd
-echo 5 >age; start; ok restored "$($R ip route show default | head -1 | grep -c 'dev meli')/$(route 2.144.0.9)" "1/wan,iran"; stopd
+echo 5 >age; start; ok restored "$($R ip route show default | head -1 | grep -c 'dev wgtest')/$(route 2.144.0.9)" "1/wan,iran"; stopd
 ( exec 9>run/raywrt-wg-split.flock; flock -n 9; sleep 3 ) & lpid=$!; sleep 1; t=$(date +%s); $S apply; ok waits "$?/$([ $(($(date +%s)-t)) -ge 1 ] && echo waited)" 0/waited; wait $lpid
 $S cleanup; ok cleanup "$($R ip rule | grep -c 52157)/$($R nft list tables | grep -c wg_split)" 0/0
 echo "PASS $pass FAIL $fail"

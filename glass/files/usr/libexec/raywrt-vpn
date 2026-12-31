@@ -22,7 +22,8 @@ NATIVE=rwvpn
 OVPN=rwovpn
 OVPN_RUN=/etc/raywrt/openvpn.conf
 OVPN_INIT=/etc/init.d/raywrt-openvpn
-JOB_LOCK=/tmp/raywrt-wg-split/flock
+JOB_DIR=/tmp/raywrt-wg-split
+JOB_LOCK=$JOB_DIR/flock
 WATCH_STATE=/tmp/raywrt-vpn-watch.state
 WATCH_PID=/tmp/raywrt-vpn-watch.pid
 FALLBACK=/tmp/raywrt-wg-boot-fallback
@@ -30,6 +31,14 @@ FALLBACK=/tmp/raywrt-wg-boot-fallback
 setting() { uci -q get "raywrt.$1" 2>/dev/null || printf '%s' "$2"; }
 valid_id() { case "$1" in ''|*[!a-zA-Z0-9_-]*) return 1;; esac; }
 meta() { sed -n "$2p" "$LIB/$1.meta" 2>/dev/null; }
+# Another choice was made while this switch was still trying.
+superseded() { [ -n "${RAYWRT_JOB:-}" ] && [ "$(cat "$JOB_DIR/job_id" 2>/dev/null)" != "$RAYWRT_JOB" ]; }
+# The VPN a running switch is moving to.
+switching() {
+  [ "$(cat "$JOB_DIR/action" 2>/dev/null)" = vpn ] || return 0
+  case "$(cat "$JOB_DIR/state" 2>/dev/null)" in starting) [ "$(($(date +%s) - $(cut -d- -f1 "$JOB_DIR/job_id")))" -lt 70 ] || return 0;; running) ! flock -n "$JOB_LOCK" true || return 0;; *) return 0;; esac
+  cat "$JOB_DIR/request"
+}
 wan() { setting wireguard_split.wan_interface wan; }
 
 # wireguard, wireguard-auto (disguised by AWG Auto) or amneziawg
@@ -49,6 +58,8 @@ active() {
       *) now=off;;
     esac
   fi
+  # Its interface was deleted on the Interfaces page.
+  case "$now" in if:*) [ -n "$(uci -q get "network.${now#if:}")" ] || now=off;; esac
   echo "$now"
 }
 
@@ -61,6 +72,7 @@ interfaces() {
 
 list() {
   echo "active=$(active)"
+  echo "switching=$(switching)"
   echo "engine=$(sed -n 's/^STATE=//p' "$AWG_STATE" 2>/dev/null)"
   echo "link=$(cat "$WATCH_STATE" 2>/dev/null)"
   [ -x "$AWG_CTL" ] && echo 'amnezia=yes' || echo 'amnezia=no'
@@ -236,6 +248,7 @@ set_mode() { # cfg:ID plain|auto
 remove() {
   id=${1#cfg:}
   valid_id "$id" && [ -f "$LIB/$id.meta" ] || { echo 'That VPN no longer exists.' >&2; return 2; }
+  [ "$(switching)" != "cfg:$id" ] || { echo 'This VPN is still connecting. Stop it first.' >&2; return 2; }
   [ "$(active)" != "cfg:$id" ] || { echo 'This VPN is in use. Choose another one or OFF first.' >&2; return 2; }
   name=$(meta "$id" 2); rm -f "$LIB/$id.conf" "$LIB/$id.meta" "$LIB/$id.auth"
   echo "Deleted '$name'."
@@ -309,6 +322,7 @@ start_awg_auto() {
   # Every port and disguise is tried once in about four minutes.
   while [ "$t" -lt 240 ]; do
     grep -q '^STATE=connected' "$AWG_STATE" 2>/dev/null && return 0
+    ! superseded || return 1
     line=$(sed -n 's/.*trying .*| \([^|]*:[0-9]*\) | preset \([0-9]\).*/Trying \1, disguise \2/p' "$AWG_LOG" 2>/dev/null | tail -n 1)
     [ "$line" = "$shown" ] || { shown=$line; echo "$line"; }
     ! grep -q 'All profiles failed' "$AWG_LOG" 2>/dev/null || break
@@ -335,6 +349,7 @@ start_openvpn() {
   t=0; why=
   while [ "$t" -lt 60 ]; do
     $SPLIT ensure "$OVPN" >/dev/null 2>&1 && return 0
+    ! superseded || return 1
     why=$(logread -e openvpn 2>/dev/null | awk -v m="$mark" 'f; index($0, m) { f=1 }' | sed -n \
       -e 's/.*AUTH_FAILED.*/The server refused the username or password./p' \
       -e 's/.*Options error: \(.*\)/OpenVPN: \1/p' \
@@ -378,11 +393,13 @@ start_passwall() {
   t=0
   while [ "$t" -lt 40 ]; do
     $SPLIT healthy passwall2 && break
+    ! superseded || return 1
     sleep 2; t=$((t + 2))
   done
   # Its rules can be up while its server is dead, so load a real page as well.
   for _ in 1 2 3; do
     curl -s -o /dev/null --connect-timeout 5 --max-time 8 https://cp.cloudflare.com/generate_204 && $SPLIT healthy passwall2 && return 0
+    ! superseded || return 1
     sleep 2
   done
   echo 'Passwall 2 did not connect. Choose a working node on its own page first.' >&2
@@ -413,6 +430,8 @@ activate() {
   known "$1" || { echo 'That VPN no longer exists.' >&2; return 2; }
   before=$(active)
   echo "Switching to $(title "$1")…"
+  # OFF is saved first, so nothing brings the old VPN back whatever happens next.
+  [ "$1" != off ] || remember off
   stop_all
   if start "$1"; then
     remember "$1"
@@ -420,6 +439,8 @@ activate() {
     if [ "$1" = off ]; then echo 'VPN is off. All traffic goes out directly.'; else echo "Connected with $(title "$1")."; fi
     return 0
   fi
+  # The next choice cleans up and takes over from here.
+  ! superseded || return 1
   stop_all
   if [ "$before" = "$1" ] || [ "$before" = off ] || ! known "$before"; then
     remember off; $SPLIT apply >/dev/null 2>&1
@@ -427,6 +448,7 @@ activate() {
   elif start "$before"; then
     remember "$before"; $SPLIT apply >/dev/null 2>&1
     echo "$(title "$1") did not connect, so $(title "$before") is back on." >&2
+  elif superseded; then return 1
   else
     stop_all; remember off; $SPLIT apply >/dev/null 2>&1
     echo "Neither $(title "$1") nor $(title "$before") connected. VPN is off now." >&2

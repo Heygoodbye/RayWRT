@@ -274,6 +274,7 @@ ensure_wg_default_route() {
       echo "Started '$route_wg' and verified its IPv4 default route."
       return 0
     fi
+    if superseded; then restore_wg_default_route; restore_wan_runtime; return 1; fi
     sleep 1
     tries=$((tries + 1))
   done
@@ -653,32 +654,45 @@ check_target() {
   done
 }
 
-# The watcher holds this lock for a moment while it restarts a tunnel.
-job_lock() {
-  job_wait=0
-  until flock -n "$@"; do job_wait=$((job_wait + 1)); [ "$job_wait" -lt 15 ] || return 1; sleep 1; done
-}
+# The newest VPN choice wins: a running switch gives up as soon as it sees one.
+superseded() { [ -n "${RAYWRT_JOB:-}" ] && [ "$(cat "$JOB_DIR/job_id" 2>/dev/null)" != "$RAYWRT_JOB" ]; }
 
-start_job() {
-  job_action=$1
+# Held only while the job files are read or written.
+gate() { exec 7>"$JOB_DIR/gate"; flock 7; }
+ungate() { exec 7>&-; }
+
+job_running() { [ "$(cat "$JOB_DIR/state" 2>/dev/null)" = running ] && ! flock -n "$JOB_DIR/flock" true; }
+job_waiting() { [ "$(cat "$JOB_DIR/state" 2>/dev/null)" = starting ] && [ "$(($(date +%s) - $(cut -d- -f1 "$JOB_DIR/job_id")))" -lt 70 ]; }
+
+start_job() { # enable|refresh|vpn [VPN]
   mkdir -p "$JOB_DIR"
-  exec 8>"$JOB_DIR/flock"
-  job_lock 8 || { echo 'A routing task is already running.' >&2; return 1; }
-  exec 8>&-
+  tries=0
+  gate
+  # Only a VPN choice may take over from a running task; the others wait a little.
+  while [ "$1" != vpn ] && { job_running || job_waiting; }; do
+    ungate; tries=$((tries + 1))
+    [ "$tries" -lt 15 ] || { echo 'A routing task is already running.' >&2; return 1; }
+    sleep 1; gate
+  done
+  handover=no; ! job_running || handover=yes
   job_id="$(date +%s)-$$"
-  echo "$job_id" >"$JOB_DIR/job_id"
-  echo starting >"$JOB_DIR/state"
   : >"$JOB_DIR/log"
-  chmod 600 "$JOB_DIR/state" "$JOB_DIR/log"
-  # LuCI file.exec waits for descendants even when a child is backgrounded.
-  # Ask procd to own the worker so the RPC can return immediately.
-  command="exec /usr/libexec/raywrt-wireguard-split worker_$job_action >>$JOB_DIR/log 2>&1"
-  payload="{\"name\":\"raywrt-wg-split-job\",\"script\":\"/bin/true\",\"instances\":{\"runner\":{\"command\":[\"/bin/sh\",\"-c\",\"$command\"]}}}"
-  if ! ubus call service add "$payload" >/dev/null 2>&1; then
-    echo failed >"$JOB_DIR/state"
-    echo 'Could not start the background routing task.' >&2
-    return 1
+  echo "$1" >"$JOB_DIR/action"
+  printf '%s\n' "${2:-}" >"$JOB_DIR/request"
+  echo "$job_id" >"$JOB_DIR/job_id"
+  if [ "$handover" = no ]; then
+    echo starting >"$JOB_DIR/state"
+    # LuCI file.exec waits for descendants even when a child is backgrounded.
+    # Ask procd to own the worker so the RPC can return immediately.
+    command="exec /usr/libexec/raywrt-wireguard-split worker $job_id >>$JOB_DIR/log 2>&1"
+    payload="{\"name\":\"raywrt-wg-split-job\",\"script\":\"/bin/true\",\"instances\":{\"runner\":{\"command\":[\"/bin/sh\",\"-c\",\"$command\"]}}}"
+    if ! ubus call service add "$payload" >/dev/null 2>&1; then
+      echo failed >"$JOB_DIR/state"
+      echo 'Could not start the background routing task.' >&2
+      return 1
+    fi
   fi
+  ungate
   printf 'started\njob_id=%s\n' "$job_id"
 }
 
@@ -700,12 +714,28 @@ progress() {
   tail -n 30 "$JOB_DIR/log" 2>/dev/null || true
 }
 
-run_worker() {
+run_worker() { # JOB_ID
+  mine=${1:-}; tries=0
   exec 8>"$JOB_DIR/flock"
-  job_lock 8 || exit 1
+  # The reconnect watcher holds the lock for a moment while it restarts a tunnel.
+  while :; do
+    gate
+    [ "$(cat "$JOB_DIR/job_id")" = "$mine" ] || exit 0
+    ! flock -n 8 || break
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then echo 'The router is busy. Try again in a minute.'; echo failed >"$JOB_DIR/state"; exit 1; fi
+    ungate; sleep 1
+  done
   echo running >"$JOB_DIR/state"
-  case "$1" in worker_vpn) /usr/libexec/raywrt-vpn activate "$(cat "$JOB_DIR/request")" 8>&-;; worker_enable) worker_enable;; worker_refresh) worker_refresh;; *) exit 2;; esac
-  rc=$?
+  while :; do
+    todo=$(cat "$JOB_DIR/action"); vpn=$(cat "$JOB_DIR/request"); ungate
+    case "$todo" in vpn) RAYWRT_JOB=$mine /usr/libexec/raywrt-vpn activate "$vpn" 8>&-;; enable) worker_enable;; refresh) worker_refresh;; *) false;; esac
+    rc=$?
+    gate
+    newer=$(cat "$JOB_DIR/job_id")
+    [ "$newer" != "$mine" ] || break
+    mine=$newer
+  done
   if [ "$rc" -eq 0 ]; then echo success >"$JOB_DIR/state"; else echo failed >"$JOB_DIR/state"; fi
   exit "$rc"
 }
@@ -720,16 +750,15 @@ case "$action" in
   refresh) start_job refresh ;;
   progress) progress ;;
   # VPN switches share the job runner, so two changes can never overlap.
+  # Choosing again, or OFF, stops a switch that is still trying to connect.
   vpn_select)
     /usr/libexec/raywrt-vpn known "${2:-}" || { echo 'That VPN no longer exists.' >&2; exit 2; }
-    mkdir -p "$JOB_DIR"
-    if ! job_lock "$JOB_DIR/flock" true; then echo 'A routing task is already running.' >&2; exit 1; fi
-    printf '%s\n' "$2" >"$JOB_DIR/request"; start_job vpn ;;
+    start_job vpn "$2" ;;
   fallback) fallback "${2:-}" ;;
   resume) resume "${2:-}" ;;
   ensure) ensure_tunnel "${2:-}" ;;
   healthy) tunnel_healthy "${2:-}" ;;
-  worker_enable|worker_refresh|worker_vpn) run_worker "$action" ;;
+  worker) run_worker "${2:-}" ;;
   apply) locked_apply ;;
   event) event "$@" ;;
   check) check_target "$@" ;;

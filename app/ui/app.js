@@ -60,7 +60,8 @@ function toast(text, bad) {
 async function act(work, done) {
 	if (S.busy) return false;
 	S.busy = true;
-	document.querySelectorAll('.page button, dialog button').forEach(b => { b.disabled = true; });
+	// Stop and OFF (.keep) must work while the router is still trying.
+	document.querySelectorAll('.page button:not(.keep), dialog button').forEach(b => { b.disabled = true; });
 	let good = false;
 	try { const text = await work(); good = true; if (done !== false && (done || text)) toast(done || t(String(text).trim())); }
 	catch (e) { toast(t(e.message), true); }
@@ -239,23 +240,33 @@ VIEWS.vpn = () => {
 	const HELP = LIB + 'raywrt-wireguard-split';
 	const state = h('span', { class: 'pill' }, t('Checking')), list = h('div', { class: 'list', role: 'radiogroup', 'aria-label': 'VPN' }), log = h('pre', { class: 'log', role: 'status', hidden: true });
 	const iran = h('button', { class: 'switch', type: 'button', role: 'switch', 'aria-label': t('Iran direct routing'), 'aria-checked': 'false' }), iranState = h('span', { class: 'pill' }), facts = h('div', { class: 'facts gap' }), warns = h('div', { class: 'stack' });
-	let active = '', route = {};
+	let active = '', moving = '', route = {};
 	// Long jobs run on the router; follow their log until they finish.
 	const job = async (action, arg, note) => {
 		log.hidden = false; log.textContent = note;
-		const id = pairs(await exec([HELP, action].concat(arg ? [quote(arg)] : []).join(' '))).job_id;
+		await exec([HELP, action].concat(arg ? [quote(arg)] : []).join(' '));
 		for (let i = 0; i < 240; i++) {
 			await wait(1500);
 			let text; try { text = await Bridge.call('exec', { command: HELP + ' progress', input: '', timeout: 15 }); } catch (e) { if (e.lost) await Bridge.call('reconnect').catch(() => {}); continue; }
 			const [top, out = ''] = text.split('--LOG--'), p = pairs(top);
-			if (p.job_id !== id) continue;
+			// Stop hands the running job a new goal, so follow whatever is newest.
 			if (out.trim()) { log.textContent = out.trim(); log.scrollTop = log.scrollHeight; }
 			if (p.state === 'success') { log.hidden = true; return out.trim().split('\n').pop(); }
 			if (p.state === 'failed') throw new Error(out.trim().split('\n').pop() || 'The task failed on the router.');
 		}
 		throw new Error('This is taking longer than expected. Check again in a minute.');
 	};
-	const choose = (id, name) => { if (id !== active) act(() => job('vpn_select', id, t('Switching to') + ' ' + name + '…')); };
+	const halt = h('button', { class: 'btn danger keep', type: 'button', hidden: true, onclick: () => choose('off', t('OFF')) }, t('Stop and turn off'));
+	const choose = async (id, name) => {
+		if (id === active && !moving) return;
+		const note = id === 'off' ? t('Turning the VPN off…') : t('Switching to') + ' ' + name + '…';
+		if (!S.busy) { halt.hidden = id === 'off'; if (id !== 'off') { state.className = 'pill warm'; state.textContent = t('Connecting to') + ' ' + name; } return act(() => job('vpn_select', id, note)); }
+		if (id !== 'off') return;
+		// Something is still running: OFF goes ahead of it, and the job above reports the result.
+		halt.disabled = true; log.hidden = false; log.textContent = note;
+		try { await exec(HELP + ' vpn_select off'); halt.hidden = true; } catch (e) { toast(t(e.message), true); }
+		halt.disabled = false;
+	};
 	const more = async x => {
 		const auto = x.kind === 'wireguard-auto', plain = x.kind === 'wireguard';
 		const pick = await dialog(x.name, h('p', { class: 'note' }, t(KINDS[x.kind])), [[t('Close'), null], [t('Delete'), 'delete', 'danger']].concat(auto || plain ? [[auto ? t('Use normal WireGuard') : t('Use AWG Auto'), 'mode', 'main']] : []));
@@ -264,12 +275,14 @@ VIEWS.vpn = () => {
 	};
 	const show = text => {
 		const p = parts(text), top = pairs(p.vpn), items = p.vpn.split('\n').filter(l => l.startsWith('vpn=')).map(l => { const [id, kind, ...n] = l.slice(4).split(','); return { id, kind, name: n.join(',') }; });
-		active = top.active; route = pairs(p.route);
-		const row = (id, name, sub, x) => h('div', { class: 'item' + (id === active ? ' on' : '') }, h('button', { class: 'pick', type: 'button', role: 'radio', 'aria-checked': String(id === active), onclick: () => choose(id, name) }, h('span', {}, h('strong', {}, name), h('small', {}, sub))),
+		active = top.active; moving = top.switching || ''; route = pairs(p.route);
+		const row = (id, name, sub, x) => h('div', { class: 'item' + (id === active ? ' on' : '') }, h('button', { class: 'pick' + (id === 'off' ? ' keep' : ''), type: 'button', role: 'radio', 'aria-checked': String(id === active), onclick: () => choose(id, name) }, h('span', {}, h('strong', {}, name), h('small', {}, sub))),
 			x && x.id.startsWith('cfg:') && id !== active ? h('button', { class: 'btn icon more', type: 'button', 'aria-label': t('Options for') + ' ' + name, onclick: () => more(x) }, icon('dots')) : '');
 		if (!list.contains(document.activeElement) || S.touched) fill(list, row('off', t('OFF'), t('No VPN. Everything goes out directly.')), items.map(x => row(x.id, x.name, t(KINDS[x.kind] || x.kind), x)));
 		const using = items.find(x => x.id === active), wobbly = using && (top.link === 'reconnecting' || top.link === 'direct' || (using.kind === 'wireguard-auto' && top.engine !== 'connected'));
-		state.className = 'pill ' + (!using ? '' : wobbly ? 'warm' : 'ok'); state.textContent = !using ? t('Off') : wobbly ? t('Reconnecting') : t('On');
+		const goal = moving && moving !== 'off' && items.find(x => x.id === moving);
+		halt.hidden = !goal && !wobbly;
+		state.className = 'pill ' + (goal ? 'warm' : !using ? '' : wobbly ? 'warm' : 'ok'); state.textContent = goal ? t('Connecting to') + ' ' + goal.name : !using ? t('Off') : wobbly ? t('Reconnecting') : t('On');
 		const [label, tone] = { active: ['Active', 'ok'], disabled: ['Off', ''], waiting: ['Waiting, VPN is off', ''], 'needs-attention': ['On, but not working right now', 'warm'] }[route.state] || ['Unknown', 'warm'];
 		iranState.className = 'pill ' + tone; iranState.textContent = t(label); iran.setAttribute('aria-checked', String(route.enabled === '1'));
 		fill(facts, [['Iranian sites leave by', route.direct_route_device], ['The rest leaves by', route.kind === 'passwall2' && route.state === 'active' ? 'Passwall 2' : route.route_device], ['Iran ranges', route.iran_ipv4_ranges], ['List updated', route.list_updated]].map(([k, v]) => h('div', {}, h('span', {}, t(k)), h('strong', {}, ltr(v || '—')))));
@@ -319,7 +332,7 @@ VIEWS.vpn = () => {
 	};
 	add(nodeCard, [h('div', { class: 'row' }, h('h2', {}, t('Passwall 2 nodes')), h('button', { class: 'btn small', type: 'button', onclick: addNode }, t('Add'))), nodes]);
 	return { reads: [{ script: SCRIPTS.vpn, every: 10, show }, { script: SCRIPTS.passwall, every: 60, show: showNodes }], el: h('div', { class: 'stack' }, head('VPN', t('For every device on your network'), h('button', { class: 'btn main', type: 'button', onclick: addVpn }, t('Add VPN'))),
-		h('section', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', {}, t('Choose a VPN')), state), list, log),
+		h('section', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', {}, t('Choose a VPN')), state), list, log, halt),
 		h('section', { class: 'card stack' }, h('div', { class: 'row' }, h('div', {}, h('h2', {}, t('Iran direct routing')), iranState), iran), h('p', { class: 'note' }, t('Iranian sites open without the VPN, everything else goes through it.')), facts, warns, h('div', { class: 'acts' }, h('button', { class: 'btn small', type: 'button', onclick: () => act(() => job('refresh', '', t('Downloading the Iran list…'))) }, t('Update Iran list')))),
 		h('section', { class: 'card stack' }, h('h2', {}, t('Which way does a site go?')), h('form', { class: 'row', onsubmit: check }, host, h('button', { class: 'btn' }, t('Check'))), result), nodeCard, own) };
 };

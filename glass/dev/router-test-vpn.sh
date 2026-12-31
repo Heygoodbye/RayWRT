@@ -12,7 +12,7 @@ printf '#!/bin/sh\nexit 1\n' >bin/ip; printf '#!/bin/sh\n[ -e %s/net ]\n' $T >bi
 cat >bin/split <<'EOF'
 #!/bin/sh
 echo "split $*" >>/tmp/rwv/log
-case "$1" in ensure) [ -e "/tmp/rwv/up-$2" ] && { [ "$2" = rwvpn ] || uci set "network.$2.disabled=0"; uci commit network; exit 0; }; echo "'$2' has no completed handshake" >&2; exit 1;; healthy) [ -e "/tmp/rwv/up-$2" ];; tunnels) echo tunnel=meli,wireguard,ready; echo tunnel=passwall2,passwall2,off;; esac
+case "$1" in ensure) [ -e "/tmp/rwv/up-$2" ] && { [ "$2" = rwvpn ] || uci set "network.$2.disabled=0"; uci commit network; exit 0; }; echo "'$2' has no completed handshake" >&2; exit 1;; healthy) [ -e "/tmp/rwv/up-$2" ];; tunnels) echo tunnel=wgtest,wireguard,ready; echo tunnel=passwall2,passwall2,off;; esac
 EOF
 cat >bin/awgctl <<'EOF'
 #!/bin/sh
@@ -25,13 +25,13 @@ config interface 'lan'
 	option proto 'static'
 config interface 'wan'
 	option proto 'dhcp'
-config interface 'meli'
+config interface 'wgtest'
 	option proto 'wireguard'
 	option disabled '0'
 	option private_key 'SECRETMELI'
 EOF
-printf "config wireguard_split 'wireguard_split'\n\toption interface 'meli'\n\toption enabled '1'\n" >cfg/raywrt
-printf "config zone\n\toption name 'lan'\n\tlist network 'lan'\nconfig zone\n\toption name 'wan'\n\tlist network 'wan'\n\tlist network 'meli'\n" >cfg/firewall
+printf "config wireguard_split 'wireguard_split'\n\toption interface 'wgtest'\n\toption enabled '1'\n" >cfg/raywrt
+printf "config zone\n\toption name 'lan'\n\tlist network 'lan'\nconfig zone\n\toption name 'wan'\n\tlist network 'wan'\n\tlist network 'wgtest'\n" >cfg/firewall
 printf "config global\n\toption enabled '0'\n" >cfg/passwall2
 K=$(printf 'a%.0s' $(seq 43))=; K2=$(printf 'b%.0s' $(seq 43))=
 wgc() { printf '[Interface]\r\n# note\r\nPrivateKey = %s\r\nAddress = 10.2.0.2/32, 2a07::2/128\r\nDNS = 10.2.0.1\r\nPostUp = touch %s/pwned\r\n%b[Peer]\r\nPublicKey = %s\r\nAllowedIPs = %s\r\nEndpoint = %s\r\n' "$K" $T "$1" "$K2" "${2:-0.0.0.0/0, ::/0}" "${3:-203.0.113.9:51820}"; }
@@ -39,7 +39,7 @@ up() { cat >run/raywrt-vpn-upload.conf; ./vpn add "$1" "${2:-auto}" 2>&1; }
 act() { ./vpn list | sed -n 's/^active=//p'; }
 idof() { ./vpn list | sed -n "s/^vpn=\(cfg:[^,]*\),.*,$1$/\1/p"; }
 
-ok first "$(act)/$(./vpn label)" if:meli/meli
+ok first "$(act)/$(./vpn label)" if:wgtest/wgtest
 ok add "$(wgc '' | up 'Proton NL')" "Added 'Proton NL'."; ok upgone "$(ls run | grep -c upload)" 0
 ok clean "$(grep -ciE 'postup|dns|2a07' lib/*.conf)/$(ls -l lib/*.conf | cut -c1-10)" 0/-rw-------
 ok dup "$(wgc '' | up 'Proton NL' | grep -c already)" 1
@@ -55,19 +55,19 @@ ok nosecret "$(./vpn list | grep -cE "$K|SECRET")" 0
 P=$(idof 'Proton NL'); A=$(idof Amn)
 ok unknown "$(./vpn activate 'cfg:../x' >/dev/null; echo $?)$(./vpn activate if:wan >/dev/null; echo $?)" 22
 
-touch up-meli up-awg up-rwvpn; : >log
-./vpn activate "$P" >o; ok awg "$?/$(act)/$(uci get network.meli.disabled)/$(tail -n1 o)" "0/$P/1/Connected with Proton NL."
+touch up-wgtest up-awg up-rwvpn; : >log
+./vpn activate "$P" >o; ok awg "$?/$(act)/$(uci get network.wgtest.disabled)/$(tail -n1 o)" "0/$P/1/Connected with Proton NL."
 ok awgcfg "$(jsonfilter -i run/etc-awg-profiles.json -e '@.profiles[*].name')/$(jsonfilter -i run/etc-awg-config.json -e '@.killswitch')/$(jsonfilter -i run/etc-awg-profiles.json -e '@.profiles[0].conf' | grep -c "PrivateKey = $K")" "Proton NL/0/1"
 ok awgroute "$(grep -c 'split configure awg0 wan' log)" 1
 ok inuse "$(./vpn delete "$P" 2>&1 | grep -c 'in use')" 1
-./vpn activate "$A" >o; ok native "$?/$(act)/$(uci get network.rwvpn.awg_h1)/$(uci get network.rwvpn.awg_i1)/$(uci get network.rwvpn_peer.endpoint_port)/$(uci get 'firewall.@zone[1].network')" "0/$A/11-19/<b 0xc3><r 8>/51820/wan meli rwvpn"
+./vpn activate "$A" >o; ok native "$?/$(act)/$(uci get network.rwvpn.awg_h1)/$(uci get network.rwvpn.awg_i1)/$(uci get network.rwvpn_peer.endpoint_port)/$(uci get 'firewall.@zone[1].network')" "0/$A/11-19/<b 0xc3><r 8>/51820/wan wgtest rwvpn"
 ok awgstopped "$(ls run | grep -c 'awg-auto\.')" 0
-./vpn activate if:meli >o; ok back "$?/$(act)/$(uci get network.meli.disabled)/$(uci -q get network.rwvpn)" 0/if:meli/0/
-ok zoneonce "$(./vpn activate "$A" >/dev/null; uci get 'firewall.@zone[1].network')" "wan meli rwvpn"
-./vpn activate off >o; ok off "$?/$(act)/$(uci get network.meli.disabled)/$(uci -q get network.rwvpn)/$(./vpn label)" 0/off/1//
-./vpn activate if:meli >/dev/null; rm up-awg; ./vpn activate "$P" >o; ok fallback "$?/$(act)/$(uci get network.meli.disabled)/$(grep -c 'so meli is back on' o)/$(grep -c 'Trying 203.0.113.9:443' o)" 1/if:meli/0/1/1
-rm up-meli; ./vpn activate "$P" >o; ok bothdown "$?/$(act)/$(ls run | grep -c 'awg-auto\.')" 1/off/0
-touch up-meli; ./vpn activate if:meli >/dev/null; touch up-passwall2; ./vpn activate passwall2 >o; ok pwdead "$?/$(act)/$(uci get 'passwall2.@global[0].enabled')" 1/if:meli/0
+./vpn activate if:wgtest >o; ok back "$?/$(act)/$(uci get network.wgtest.disabled)/$(uci -q get network.rwvpn)" 0/if:wgtest/0/
+ok zoneonce "$(./vpn activate "$A" >/dev/null; uci get 'firewall.@zone[1].network')" "wan wgtest rwvpn"
+./vpn activate off >o; ok off "$?/$(act)/$(uci get network.wgtest.disabled)/$(uci -q get network.rwvpn)/$(./vpn label)" 0/off/1//
+./vpn activate if:wgtest >/dev/null; rm up-awg; ./vpn activate "$P" >o; ok fallback "$?/$(act)/$(uci get network.wgtest.disabled)/$(grep -c 'so wgtest is back on' o)/$(grep -c 'Trying 203.0.113.9:443' o)" 1/if:wgtest/0/1/1
+rm up-wgtest; ./vpn activate "$P" >o; ok bothdown "$?/$(act)/$(ls run | grep -c 'awg-auto\.')" 1/off/0
+touch up-wgtest; ./vpn activate if:wgtest >/dev/null; touch up-passwall2; ./vpn activate passwall2 >o; ok pwdead "$?/$(act)/$(uci get 'passwall2.@global[0].enabled')" 1/if:wgtest/0
 touch net; ./vpn activate passwall2 >o; ok pw "$?/$(act)/$(uci get 'passwall2.@global[0].enabled')" 0/passwall2/1
 ./vpn activate off >/dev/null; ok pwoff "$(uci get 'passwall2.@global[0].enabled')" 0
 printf '{"profiles":[{"name":"Theirs","ip":"","conf":"[Interface]\\nPrivateKey = %s\\nAddress = 10.3.0.2/32\\n[Peer]\\nPublicKey = %s\\nAllowedIPs = 0.0.0.0/0\\nEndpoint = 198.51.100.1:51820"}]}' "$K" "$K" >run/etc-awg-profiles.json
@@ -94,8 +94,8 @@ ok ovcut "$(ovc '' '<cert>\nC\n' | up x | grep -c 'not complete')" 1; ok ovbadva
 ok ovnoleft "$(ls lib | grep -c new)/$(ls lib/*.auth | wc -l)" 0/1
 : >log; touch up-rwovpn; ./vpn activate "$O" >o; ok ovup "$?/$(act)/$(uci get 'firewall.@zone[1].device')/$(grep -c 'openvpn start' log)/$(grep -c 'split configure rwovpn wan' log)" "0/$O/rwovpn/1/1"
 ok ovinuse "$(./vpn delete "$O" 2>&1 | grep -c 'in use')" 1
-./vpn activate if:meli >o; ok ovdown "$?/$(act)/$(ls run | grep -c ovpn)/$(grep -c 'openvpn stop' log)" 0/if:meli/0/1
-rm up-rwovpn; echo 'openvpn[1]: AUTH: Received control message: AUTH_FAILED' >olog; ./vpn activate "$L" >o; ok ovrefused "$?/$(act)/$(grep -c 'refused the username' o)/$(ls run | grep -c ovpn)" 1/if:meli/1/0
+./vpn activate if:wgtest >o; ok ovdown "$?/$(act)/$(ls run | grep -c ovpn)/$(grep -c 'openvpn stop' log)" 0/if:wgtest/0/1
+rm up-rwovpn; echo 'openvpn[1]: AUTH: Received control message: AUTH_FAILED' >olog; ./vpn activate "$L" >o; ok ovrefused "$?/$(act)/$(grep -c 'refused the username' o)/$(ls run | grep -c ovpn)" 1/if:wgtest/1/0
 ./vpn delete "$L" >/dev/null; ok ovdel "$(ls $la.* 2>/dev/null | wc -l)" 0
 ok pwned "$([ -e pwned ] && echo yes)" ""; ok leftovers "$(ls run | grep -c import)" 0
 echo "PASS $pass FAIL $fail"
