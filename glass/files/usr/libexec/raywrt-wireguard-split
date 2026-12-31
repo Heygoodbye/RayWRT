@@ -164,6 +164,9 @@ restore_wan_runtime() {
 # Recover never-connected peers and stalled peers with active keepalive.
 # An idle peer without keepalive is not proof of a failed connection.
 check_boot_tunnel() {
+  # The reconnect watcher tests real traffic and does this job while it runs.
+  watcher=$(cat /tmp/raywrt-vpn-watch.pid 2>/dev/null)
+  if [ -n "$watcher" ] && [ "$(uci -q get raywrt.vpn.reconnect)" != 0 ] && kill -0 "$watcher" 2>/dev/null; then return 0; fi
   boot_wg=$(setting interface '')
   managed_kind "$(tunnel_kind "$boot_wg")" || return 0
   boot_tool=$(wg_tool "$boot_wg")
@@ -190,6 +193,18 @@ check_boot_tunnel() {
     remove_policy
     logger -t raywrt-wireguard 'Selected WireGuard peer has no recent handshake; restored WAN until a fresh handshake succeeds.'
   fi
+}
+
+# Used by the watcher in raywrt-vpn: direct internet while the VPN is down.
+fallback() {
+  vpn_is_default "$1" && restore_wan_runtime || return 1
+  printf '%s\n' "$1" >/tmp/raywrt-wg-boot-fallback
+  [ "$(setting enabled 0)" != 1 ] || locked_apply
+}
+resume() {
+  ip -4 route replace default dev "$1" || return 1
+  rm -f /tmp/raywrt-wg-boot-fallback
+  [ "$(setting enabled 0)" != 1 ] || locked_apply
 }
 
 restore_wg_default_route() {
@@ -638,11 +653,17 @@ check_target() {
   done
 }
 
+# The watcher holds this lock for a moment while it restarts a tunnel.
+job_lock() {
+  job_wait=0
+  until flock -n "$@"; do job_wait=$((job_wait + 1)); [ "$job_wait" -lt 15 ] || return 1; sleep 1; done
+}
+
 start_job() {
   job_action=$1
   mkdir -p "$JOB_DIR"
   exec 8>"$JOB_DIR/flock"
-  flock -n 8 || { echo 'A routing task is already running.' >&2; return 1; }
+  job_lock 8 || { echo 'A routing task is already running.' >&2; return 1; }
   exec 8>&-
   job_id="$(date +%s)-$$"
   echo "$job_id" >"$JOB_DIR/job_id"
@@ -681,7 +702,7 @@ progress() {
 
 run_worker() {
   exec 8>"$JOB_DIR/flock"
-  flock -n 8 || exit 1
+  job_lock 8 || exit 1
   echo running >"$JOB_DIR/state"
   case "$1" in worker_vpn) /usr/libexec/raywrt-vpn activate "$(cat "$JOB_DIR/request")" 8>&-;; worker_enable) worker_enable;; worker_refresh) worker_refresh;; *) exit 2;; esac
   rc=$?
@@ -702,8 +723,10 @@ case "$action" in
   vpn_select)
     /usr/libexec/raywrt-vpn known "${2:-}" || { echo 'That VPN no longer exists.' >&2; exit 2; }
     mkdir -p "$JOB_DIR"
-    if ! flock -n "$JOB_DIR/flock" true; then echo 'A routing task is already running.' >&2; exit 1; fi
+    if ! job_lock "$JOB_DIR/flock" true; then echo 'A routing task is already running.' >&2; exit 1; fi
     printf '%s\n' "$2" >"$JOB_DIR/request"; start_job vpn ;;
+  fallback) fallback "${2:-}" ;;
+  resume) resume "${2:-}" ;;
   ensure) ensure_tunnel "${2:-}" ;;
   healthy) tunnel_healthy "${2:-}" ;;
   worker_enable|worker_refresh|worker_vpn) run_worker "$action" ;;

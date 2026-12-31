@@ -4,7 +4,11 @@
  xmlns:wv="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
  Title="RayWRT" Width="1080" Height="820" MinWidth="380" MinHeight="480"
  WindowStartupLocation="CenterScreen" Background="#070A13">
- <Grid>
+ <WindowChrome.WindowChrome>
+  <!-- The page draws the title bar; Windows keeps the shadow, corners and snapping. -->
+  <WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="0,0,0,1" UseAeroCaptionButtons="False"/>
+ </WindowChrome.WindowChrome>
+ <Grid x:Name="Root">
   <wv:WebView2 x:Name="Web" DefaultBackgroundColor="Transparent"/>
   <StackPanel x:Name="Missing" Visibility="Collapsed" VerticalAlignment="Center" MaxWidth="420">
    <TextBlock Foreground="White" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Text="RayWRT needs Microsoft Edge WebView2, which is missing on this computer."/>

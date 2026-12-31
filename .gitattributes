@@ -6,3 +6,8 @@ release/** -text
 *.sh text eol=lf
 *.ut text eol=lf
 *.sha256 text eol=lf
+# These are packed and run on the router as they are on disk.
+glass/files/** text=auto eol=lf
+glass/awg/** text=auto eol=lf
+root/** text=auto eol=lf
+app/** text=auto eol=lf

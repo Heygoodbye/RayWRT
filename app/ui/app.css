@@ -105,3 +105,15 @@ dialog h2{font-size:20px;margin-bottom:8px}dialog .acts{justify-content:flex-end
 input:focus,select:focus,textarea:focus{outline:3px solid var(--accent);outline-offset:1px}
 input::-webkit-file-upload-button{font:inherit;font-size:13.5px;font-weight:600;color:var(--accent);background:var(--tint);border:0;border-radius:10px;padding:5px 12px;margin-inline-end:10px}
 .stack,.form,.card{align-content:start}
+/* the app's own window frame on Windows */
+.titlebar{position:fixed;top:0;right:0;left:0;height:46px;z-index:4;-webkit-app-region:drag;app-region:drag}
+.winbtns{position:absolute;top:8px;right:10px;display:flex;direction:ltr;border-radius:18px;padding:3px;-webkit-app-region:no-drag;app-region:no-drag}
+.winbtns button{width:38px;height:28px;border:0;background:none;border-radius:14px;display:grid;place-items:center;color:var(--muted);cursor:default}
+.winbtns button:hover{background:var(--tint);color:var(--text)}.winbtns .win-close:hover{background:#d92d20;color:#fff}.winbtns svg{width:18px;height:18px}
+.framed .scroll{top:46px;padding-top:8px}.framed nav .brand{-webkit-app-region:drag;app-region:drag}
+.edge{position:fixed;z-index:20}.maxed .edge{display:none}
+.edge.n,.edge.s{left:10px;right:10px;height:5px;cursor:ns-resize}.edge.e,.edge.w{top:10px;bottom:10px;width:5px;cursor:ew-resize}
+.edge.n{top:0}.edge.s{bottom:0}.edge.e{right:0}.edge.w{left:0}
+.edge.ne,.edge.nw,.edge.se,.edge.sw{width:10px;height:10px}.edge.ne{top:0;right:0;cursor:nesw-resize}.edge.sw{bottom:0;left:0;cursor:nesw-resize}.edge.nw{top:0;left:0;cursor:nwse-resize}.edge.se{bottom:0;right:0;cursor:nwse-resize}
+.edge.n,.edge.ne,.edge.nw{-webkit-app-region:no-drag;app-region:no-drag}
+[dir=rtl] .winbtns{right:auto;left:10px;flex-direction:row-reverse}

@@ -9,11 +9,12 @@ old=/root/raywrt-glass-update
 helper=/usr/libexec/raywrt-wireguard-split
 state() { $helper status | sed -n 's/^state=//p'; }
 settle() { n=0; while [ "$n" -lt 40 ]; do now=$(state); [ "$now" = "$1" ] && return 0; sleep 1; n=$((n + 1)); done; return 1; }
-restart() { rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache; /etc/init.d/rpcd reload >/dev/null 2>&1; /etc/init.d/raywrt-wireguard-split restart >/dev/null 2>&1; }
+restart() { rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache; /etc/init.d/rpcd reload >/dev/null 2>&1; /etc/init.d/raywrt-wireguard-split restart >/dev/null 2>&1; [ ! -x /etc/init.d/raywrt-vpn-watch ] || { /etc/init.d/raywrt-vpn-watch enable; /etc/init.d/raywrt-vpn-watch restart >/dev/null 2>&1; }; }
 undo() {
   [ -f "$old/old.tar.gz" ] || { echo 'No update to undo.'; return 1; }
   # Go back to the original tunnel before the VPN switcher disappears.
   first=$(cat "$old/vpn"); [ ! -x /usr/libexec/raywrt-vpn ] || [ "$(/usr/libexec/raywrt-vpn list | sed -n 's/^active=//p')" = "$first" ] || /usr/libexec/raywrt-vpn activate "$first"
+  [ ! -x /etc/init.d/raywrt-vpn-watch ] || { /etc/init.d/raywrt-vpn-watch stop; /etc/init.d/raywrt-vpn-watch disable; } >/dev/null 2>&1
   $helper cleanup >/dev/null 2>&1
   while read -r f; do rm -f "/$f"; done <"$old/new.list"
   tar xzf "$old/old.tar.gz" -C / || { echo "Restore failed. Files are in $old/old.tar.gz"; return 1; }

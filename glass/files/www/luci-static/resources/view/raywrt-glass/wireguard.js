@@ -137,8 +137,8 @@ return view.extend({
 		]);
 		this.ui.list.replaceChildren(row('off', 'OFF', 'No VPN. Everything goes out directly.'), ...items.map(x => row(x.id, x.name, KINDS[x.kind] || x.kind, x.id.startsWith('cfg:'), x.kind)));
 		const using = items.find(x => x.id === head.active);
-		const broken = using?.kind === 'wireguard-auto' && head.engine !== 'connected';
-		this.ui.vpnState.textContent = !using ? 'Off' : broken ? 'Reconnecting' : 'On, ' + using.name;
+		const direct = head.link === 'direct', broken = direct || head.link === 'reconnecting' || (using?.kind === 'wireguard-auto' && head.engine !== 'connected');
+		this.ui.vpnState.textContent = !using ? 'Off' : direct ? 'Reconnecting, internet is direct for now' : broken ? 'Reconnecting' : 'On, ' + using.name;
 		this.ui.vpnState.className = 'gl-pill ' + (!using ? '' : broken ? 'gl-warm' : 'gl-ok');
 	},
 

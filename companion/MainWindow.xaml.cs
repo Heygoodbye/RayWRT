@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Shell;
 using Microsoft.Web.WebView2.Core;
 
 namespace RayWRT.Companion;
@@ -29,6 +30,7 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => Dark(true);
         Loaded += async (_, _) => await Start();
         Closed += (_, _) => router.Close();
+        StateChanged += (_, _) => Fit();
     }
 
     async Task Start()
@@ -37,11 +39,12 @@ public partial class MainWindow : Window
         {
             await Web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, Path.Combine(Data, "WebView2")));
         }
-        catch (WebView2RuntimeNotFoundException) { Web.Visibility = Visibility.Collapsed; Missing.Visibility = Visibility.Visible; return; }
+        catch (WebView2RuntimeNotFoundException) { WindowChrome.SetWindowChrome(this, null); Web.Visibility = Visibility.Collapsed; Missing.Visibility = Visibility.Visible; return; }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "RayWRT", MessageBoxButton.OK, MessageBoxImage.Error); Close(); return; }
         var core = Web.CoreWebView2;
         var s = core.Settings;
         s.AreDevToolsEnabled = s.IsStatusBarEnabled = s.IsPasswordAutosaveEnabled = s.IsGeneralAutofillEnabled = s.AreBrowserAcceleratorKeysEnabled = s.AreHostObjectsAllowed = false;
+        s.IsNonClientRegionSupportEnabled = true; // the page's title bar moves the window
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, e) => e.Response = Serve(core.Environment, e.Request.Uri);
         core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(Origin, StringComparison.Ordinal);
@@ -78,7 +81,8 @@ public partial class MainWindow : Window
         string Text(string key) => (string?)a[key] ?? "";
         switch (method)
         {
-            case "hello": router.Close(); return new JsonObject { ["version"] = Assembly.GetExecutingAssembly().GetName().Version!.ToString(2) };
+            case "hello": router.Close(); _ = Dispatcher.InvokeAsync(Fit); return new JsonObject { ["frame"] = true, ["version"] = Assembly.GetExecutingAssembly().GetName().Version!.ToString(3) };
+            case "window": Frame(Text("action")); return null;
             case "theme": Dark((bool)a["dark"]!); return null;
             case "connect":
                 var to = (host: Text("host"), user: Text("user"), password: Text("password"));
@@ -101,6 +105,36 @@ public partial class MainWindow : Window
             default: throw new IOException("Unsupported request.");
         }
     }
+
+    void Frame(string action)
+    {
+        switch (action)
+        {
+            case "minimize": SystemCommands.MinimizeWindow(this); break;
+            case "maximize": if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this); else SystemCommands.MaximizeWindow(this); break;
+            case "close": _ = Dispatcher.InvokeAsync(Close); break;
+            case var s when s.StartsWith("size-") && WindowState == WindowState.Normal && GetAsyncKeyState(GetSystemMetrics(23) == 0 ? 1 : 2) < 0:
+                var edge = Array.IndexOf(new[] { "w", "e", "n", "nw", "ne", "s", "sw", "se" }, s[5..]);
+                if (edge < 0) break;
+                // Hand the drag to Windows: WM_NCLBUTTONDOWN on HTLEFT (10) to HTBOTTOMRIGHT (17).
+                _ = Dispatcher.InvokeAsync(() => { ReleaseCapture(); SendMessage(new WindowInteropHelper(this).Handle, 0xA1, 10 + edge, 0); });
+                break;
+        }
+    }
+
+    // A maximized window reaches past the screen by its invisible border.
+    void Fit()
+    {
+        var max = WindowState == WindowState.Maximized;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        Root.Margin = max ? new Thickness((GetSystemMetrics(32) + GetSystemMetrics(92)) / dpi.DpiScaleX, (GetSystemMetrics(33) + GetSystemMetrics(92)) / dpi.DpiScaleY, (GetSystemMetrics(32) + GetSystemMetrics(92)) / dpi.DpiScaleX, (GetSystemMetrics(33) + GetSystemMetrics(92)) / dpi.DpiScaleY) : default;
+        Send(new JsonObject { ["event"] = "window", ["maximized"] = max });
+    }
+
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, nint w, nint l);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
 
     // Runs on the connection's thread, which waits for the answer from the page.
     bool Trust(string host, string fingerprint, bool mayAsk)

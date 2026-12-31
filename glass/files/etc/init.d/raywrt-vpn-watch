@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+# Reconnects the chosen VPN when it stops passing traffic.
+USE_PROCD=1
+START=99
+STOP=10
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/libexec/raywrt-vpn watch
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}

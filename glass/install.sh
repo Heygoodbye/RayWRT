@@ -6,11 +6,12 @@ umask 022
 here=$(cd "$(dirname "$0")" && pwd)
 save=/root/raywrt-glass-rollback
 say() { echo "$*"; }
-restart() { rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache; /etc/init.d/rpcd reload >/dev/null 2>&1; for s in raywrt-usage raywrt-device-usage raywrt-wireguard-split; do /etc/init.d/$s restart >/dev/null 2>&1; done; }
+restart() { rm -rf /tmp/luci-indexcache* /tmp/luci-modulecache; /etc/init.d/rpcd reload >/dev/null 2>&1; for s in raywrt-usage raywrt-device-usage raywrt-wireguard-split; do /etc/init.d/$s restart >/dev/null 2>&1; done; [ ! -x /etc/init.d/raywrt-vpn-watch ] || { /etc/init.d/raywrt-vpn-watch enable; /etc/init.d/raywrt-vpn-watch restart >/dev/null 2>&1; }; }
 
 rollback() {
   [ -f "$save/new.list" ] || { say 'No RayWRT Glass install to roll back.'; return 1; }
   [ ! -x /usr/libexec/raywrt-vpn ] || [ ! -s "$save/vpn" ] || [ "$(/usr/libexec/raywrt-vpn list | sed -n 's/^active=//p')" = "$(cat "$save/vpn")" ] || /usr/libexec/raywrt-vpn activate "$(cat "$save/vpn")"
+  [ ! -x /etc/init.d/raywrt-vpn-watch ] || { /etc/init.d/raywrt-vpn-watch stop; /etc/init.d/raywrt-vpn-watch disable; } >/dev/null 2>&1
   /usr/libexec/raywrt-wireguard-split cleanup >/dev/null 2>&1
   while read -r f; do rm -f "/$f"; done <"$save/new.list"
   tar xzf "$save/old.tar.gz" -C / || { say "Restore failed. Original files are in $save/old.tar.gz"; return 1; }

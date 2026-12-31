@@ -136,7 +136,7 @@ function login() {
 		h('form', { class: 'card form', onsubmit: submit }, h('label', {}, t('Router address'), host), h('label', {}, t('Username'), user), h('label', {}, t('Password'), pass), button, message, h('p', { class: 'note' }, t('Your password is never saved.'))),
 		h('div', { class: 'acts lang' }, langButton()))));
 }
-const langButton = () => h('button', { class: 'btn small', type: 'button', onclick: () => { setLang(LANG === 'fa' ? 'en' : 'fa'); pref.set('lang', LANG); if (S.connected) { shell(); go(S.page); } else login(); } }, LANG === 'fa' ? 'English' : 'فارسی');
+const langButton = () => h('button', { class: 'btn small', type: 'button', onclick: () => { setLang(LANG === 'fa' ? 'en' : 'fa'); pref.set('lang', LANG); nameButtons(); if (S.connected) { shell(); go(S.page); } else login(); } }, LANG === 'fa' ? 'English' : 'فارسی');
 
 /* ---------- frame ---------- */
 const PAGES = [['home', 'home', 'Home'], ['vpn', 'shield', 'VPN'], ['wifi', 'wifi', 'Wi-Fi'], ['devices', 'devices', 'Devices'], ['tools', 'tools', 'Tools']];
@@ -264,7 +264,7 @@ VIEWS.vpn = () => {
 		const row = (id, name, sub, x) => h('div', { class: 'item' + (id === active ? ' on' : '') }, h('button', { class: 'pick', type: 'button', role: 'radio', 'aria-checked': String(id === active), onclick: () => choose(id, name) }, h('span', {}, h('strong', {}, name), h('small', {}, sub))),
 			x && x.id.startsWith('cfg:') && id !== active ? h('button', { class: 'btn icon more', type: 'button', 'aria-label': t('Options for') + ' ' + name, onclick: () => more(x) }, icon('dots')) : '');
 		if (!list.contains(document.activeElement) || S.touched) fill(list, row('off', t('OFF'), t('No VPN. Everything goes out directly.')), items.map(x => row(x.id, x.name, t(KINDS[x.kind] || x.kind), x)));
-		const using = items.find(x => x.id === active), wobbly = using && (using.kind === 'wireguard-auto' && top.engine !== 'connected');
+		const using = items.find(x => x.id === active), wobbly = using && (top.link === 'reconnecting' || top.link === 'direct' || (using.kind === 'wireguard-auto' && top.engine !== 'connected'));
 		state.className = 'pill ' + (!using ? '' : wobbly ? 'warm' : 'ok'); state.textContent = !using ? t('Off') : wobbly ? t('Reconnecting') : t('On');
 		const [label, tone] = { active: ['Active', 'ok'], disabled: ['Off', ''], waiting: ['Waiting, VPN is off', ''], 'needs-attention': ['On, but not working right now', 'warm'] }[route.state] || ['Unknown', 'warm'];
 		iranState.className = 'pill ' + tone; iranState.textContent = t(label); iran.setAttribute('aria-checked', String(route.enabled === '1'));
@@ -433,6 +433,25 @@ VIEWS.tools = () => {
 		h('section', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', {}, t('System log')), logButton), log)) };
 };
 
+/* ---------- window frame (Windows only) ---------- */
+let titleButtons;
+function titlebar() {
+	const send = action => () => Bridge.call('window', { action }).catch(() => {});
+	const button = (action, path) => { const b = h('button', { type: 'button', class: 'win-' + action, tabindex: '-1', onclick: send(action) }, icon('dots')); b.firstChild.style.strokeWidth = ''; b.firstChild.firstChild.setAttribute('d', path); return b; };
+	titleButtons = [['minimize', 'M6 12h12'], ['maximize', 'M6.5 6.5h11v11h-11z'], ['close', 'M6.5 6.5l11 11M17.5 6.5l-11 11']].map(([a, p]) => button(a, p));
+	// The page fills the whole window, so it also provides the resize edges.
+	const edges = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(side => h('i', { class: 'edge ' + side, onmousedown: e => { if (e.button === 0) { e.preventDefault(); send('size-' + side)(); } } }));
+	document.documentElement.classList.add('framed');
+	document.body.append(h('div', { class: 'titlebar' }, h('div', { class: 'winbtns glass' }, titleButtons)), ...edges);
+	nameButtons();
+	Bridge.on('window', m => { document.documentElement.classList.toggle('maxed', m.maximized); titleButtons[1].querySelector('path').setAttribute('d', m.maximized ? 'M6.5 9h8.5v8.5h-8.5zM9.5 9V6.5h8v8h-3' : 'M6.5 6.5h11v11h-11z'); nameButtons(); });
+}
+function nameButtons() {
+	if (!titleButtons) return;
+	const names = [t('Minimize'), document.documentElement.classList.contains('maxed') ? t('Restore') : t('Maximize'), t('Close')];
+	titleButtons.forEach((b, i) => { b.title = names[i]; b.setAttribute('aria-label', names[i]); });
+}
+
 /* ---------- start ---------- */
 function applyTheme() { const v = pref.get('theme'); if (v) document.documentElement.dataset.theme = v; else delete document.documentElement.dataset.theme; Bridge.call('theme', { dark: v ? v === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches }).catch(() => {}); }
 matchMedia('(prefers-color-scheme: dark)').addListener(applyTheme);
@@ -440,7 +459,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { S.
 setLang(pref.get('lang') || (/^fa\b/i.test(navigator.language) ? 'fa' : 'en'));
 applyTheme();
 login();
-Bridge.call('hello').then(m => { S.version = m.version; }).catch(() => {});
+Bridge.call('hello').then(m => { S.version = m.version; if (m.frame) titlebar(); }).catch(() => {});
+
 // Android's back button: close a dialog, then go home, then leave the app.
 window.RayWRTBack = () => {
 	const d = document.querySelector('dialog');

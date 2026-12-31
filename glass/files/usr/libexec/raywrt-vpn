@@ -22,6 +22,10 @@ NATIVE=rwvpn
 OVPN=rwovpn
 OVPN_RUN=/etc/raywrt/openvpn.conf
 OVPN_INIT=/etc/init.d/raywrt-openvpn
+JOB_LOCK=/tmp/raywrt-wg-split/flock
+WATCH_STATE=/tmp/raywrt-vpn-watch.state
+WATCH_PID=/tmp/raywrt-vpn-watch.pid
+FALLBACK=/tmp/raywrt-wg-boot-fallback
 
 setting() { uci -q get "raywrt.$1" 2>/dev/null || printf '%s' "$2"; }
 valid_id() { case "$1" in ''|*[!a-zA-Z0-9_-]*) return 1;; esac; }
@@ -58,6 +62,7 @@ interfaces() {
 list() {
   echo "active=$(active)"
   echo "engine=$(sed -n 's/^STATE=//p' "$AWG_STATE" 2>/dev/null)"
+  echo "link=$(cat "$WATCH_STATE" 2>/dev/null)"
   [ -x "$AWG_CTL" ] && echo 'amnezia=yes' || echo 'amnezia=no'
   [ -x /usr/sbin/openvpn ] && echo 'openvpn=yes' || echo 'openvpn=no'
   for id in $(interfaces); do echo "vpn=if:$id,$(uci -q get "network.$id.proto"),$id"; done
@@ -429,7 +434,127 @@ activate() {
   return 1
 }
 
+# ---- Automatic reconnect ----------------------------------------------------
+# Restarts the chosen VPN when it stops passing traffic. The choice itself is
+# never changed. `uci set raywrt.vpn.reconnect=0` switches this off.
+
+# Uptime, because the clock jumps when a starting router learns the time.
+clock() { cut -d. -f1 /proc/uptime; }
+note() { [ "$(cat "$WATCH_STATE" 2>/dev/null)" = "$1" ] || printf '%s\n' "$1" >"$WATCH_STATE"; }
+say() { logger -t raywrt-vpn "$1"; }
+wan_up() { [ "$(ubus call "network.interface.$(wan)" status 2>/dev/null | jsonfilter -e '@.up' 2>/dev/null)" = true ]; }
+
+watched_device() {
+  case "$1" in
+    if:*) echo "${1#if:}";;
+    cfg:*) case "$(kind "${1#cfg:}")" in wireguard-auto) echo awg0;; openvpn) echo "$OVPN";; *) echo "$NATIVE";; esac;;
+  esac
+}
+native() { case "$dev" in ''|awg0|"$OVPN") return 1;; esac; }
+
+# Stopped on purpose on the Interfaces page: leave it alone.
+stopped_by_user() {
+  native || return 1
+  [ "$(uci -q get "network.$dev.disabled")" != 1 ] || return 0
+  [ "$(ubus call "network.interface.$dev" status 2>/dev/null | jsonfilter -e '@.autostart' 2>/dev/null)" = false ]
+}
+
+alive() {
+  if [ "$now" = passwall2 ]; then
+    for url in https://cp.cloudflare.com/generate_204 https://www.gstatic.com/generate_204; do
+      curl -s -o /dev/null --connect-timeout 5 --max-time 8 "$url" && return 0
+    done
+    return 1
+  fi
+  bytes=$(cat "/sys/class/net/$dev/statistics/rx_bytes" 2>/dev/null) || return 1
+  grown=$((bytes - ${seen:-$bytes})); seen=$bytes
+  # Handshakes alone stay far below this, so the tunnel is carrying real traffic.
+  [ "$grown" -lt 20000 ] || return 0
+  ping -c 1 -W 2 -I "$dev" 1.1.1.1 >/dev/null 2>&1 && return 0
+  [ "$bad" -ge 1 ] || return 1
+  ping -c 1 -W 1 -I "$dev" 8.8.8.8 >/dev/null 2>&1 && return 0
+  # Some VPN servers drop ping.
+  curl -s -o /dev/null --interface "$dev" --connect-timeout 2 --max-time 4 https://1.1.1.1/
+}
+
+# New DNS lookup, new local port. Leaves the routes alone, so the direct
+# connection keeps working while the VPN server is down.
+nudge() {
+  proto=$(uci -q get "network.$dev.proto"); tool=wg; [ "$proto" != amneziawg ] || tool=awg
+  [ -n "$(uci -q get "network.$dev.listen_port")" ] || $tool set "$dev" listen-port 0
+  for p in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=${proto}_$dev$/\1/p"); do
+    key=$(uci -q get "network.$p.public_key"); host=$(uci -q get "network.$p.endpoint_host"); port=$(uci -q get "network.$p.endpoint_port")
+    case "$host" in ''|*[!A-Za-z0-9.-]*) continue;; esac
+    address=$host
+    case "$host" in *[!0-9.]*) address=$(timeout 8 nslookup -type=A "$host" 2>/dev/null | awk '/^Name:/{n=1} n&&/^Address: [0-9.]+$/{print $2; exit}');; esac
+    [ -n "$address" ] || continue
+    status=$(ubus call "network.interface.$(wan)" status)
+    gw=$(printf %s "$status" | jsonfilter -e '@.route[@.target="0.0.0.0"].nexthop' | head -n 1); out=$(printf %s "$status" | jsonfilter -e '@.l3_device')
+    ip -4 route replace "$address/32" ${gw:+via "$gw"} dev "$out" metric 100
+    $tool set "$dev" peer "$key" endpoint "$address:${port:-51820}"
+  done
+}
+
+reconnect() {
+  mkdir -p "${JOB_LOCK%/*}"
+  exec 8>"$JOB_LOCK"
+  # A VPN switch is running, and it has the last word.
+  if ! flock -n 8 || [ "$(active)" != "$now" ]; then exec 8>&-; return 1; fi
+  {
+    case "$now" in
+      passwall2) /etc/init.d/passwall2 restart;;
+      *) case "$dev" in
+        awg0) # AWG Auto is already looking for a way through unless it believes it is connected.
+          if grep -q '^STATE=connected' "$AWG_STATE" || ! pidof awg-auto; then $AWG_CTL stop; $AWG_CTL start; fi;;
+        "$OVPN") $OVPN_INIT restart;;
+        *) if [ -e "$FALLBACK" ] && [ -e "/sys/class/net/$dev" ]; then nudge
+          else trap '' TERM; ifdown "$dev"; ifup "$dev"; trap - TERM; fi;;
+      esac;;
+    esac
+  } >/dev/null 2>&1 8>&-
+  exec 8>&-
+}
+
+watch() {
+  echo $$ >"$WATCH_PID"
+  last=; now=; dev=; seen=; bad=0; tries=0; worked=no; ok_at=$(clock); next=0
+  while :; do
+    now=$(active); dev=$(watched_device "$now")
+    if [ "$now" = off ] || [ "$(setting vpn.reconnect 1)" = 0 ] || { [ -z "$dev" ] && [ "$now" != passwall2 ]; } || ! known "$now" || stopped_by_user; then
+      note off; last=; rm -f "$FALLBACK"; sleep 10; continue
+    fi
+    if [ -e "$JOB_LOCK" ] && ! flock -n "$JOB_LOCK" true; then last=; sleep 3; continue; fi
+    if [ "$now" != "$last" ]; then last=$now; seen=; bad=0; tries=0; worked=no; next=0; ok_at=$(clock); fi
+    if ! wan_up; then note no-internet; bad=0; ok_at=$(clock); sleep 5; continue; fi
+    if alive; then
+      if [ -e "$FALLBACK" ]; then $SPLIT resume "$dev" >/dev/null 2>&1; say "$(title "$now") is back; traffic uses the VPN again."
+      elif [ "$tries" -gt 0 ]; then say "$(title "$now") is connected again after $(($(clock) - ok_at))s, $tries tries."; fi
+      note ok; bad=0; tries=0; next=0; worked=yes; ok_at=$(clock)
+      sleep 4; continue
+    fi
+    bad=$((bad + 1)); down=$(($(clock) - ok_at))
+    # Passwall takes longer to start and moves between its own servers.
+    first=10; [ "$now" != passwall2 ] || first=30
+    if [ "$bad" -ge 2 ] && [ "$down" -ge "$first" ]; then
+      [ -e "$FALLBACK" ] && note direct || note reconnecting
+      # Same limits as before: five minutes, or 90 seconds if it never worked.
+      limit=300; [ "$worked" = yes ] || limit=90
+      if native && [ ! -e "$FALLBACK" ] && [ "$down" -ge "$limit" ] && $SPLIT fallback "$dev" >/dev/null 2>&1; then
+        note direct; say "$(title "$now") is still down. Traffic goes out directly until it is back."
+      fi
+      if [ "$(clock)" -ge "$next" ] && reconnect; then
+        tries=$((tries + 1)); seen=
+        pause=15; [ "$tries" -lt 4 ] || pause=30; [ "$tries" -lt 8 ] && [ "$now" != passwall2 ] || pause=60
+        next=$(($(clock) + pause))
+        [ "$tries" -gt 3 ] && [ $((tries % 20)) -ne 0 ] || say "$(title "$now") stopped passing traffic; reconnecting (try $tries)."
+      fi
+    fi
+    sleep 1
+  done
+}
+
 case "${1:-}" in
+  watch) watch ;;
   list) list ;;
   label) now=$(active); [ "$now" = off ] || title "$now" ;;
   add) add "${2:-}" "${3:-}" ;;

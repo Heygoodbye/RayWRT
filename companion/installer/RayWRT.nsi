@@ -3,32 +3,32 @@ Unicode true
 !include "LogicLib.nsh"
 !include "x64.nsh"
 !ifndef RELEASE
- !define RELEASE "..\releases\final-v1.2-release"
+ !define RELEASE "..\releases\final-v1.2.1-release"
 !endif
 !ifdef TESTMODE
  !define ID "RayWRT-Installer-Test"
  OutFile "..\..\.android-tools\RayWRT-test-setup.exe"
 !else
  !define ID "RayWRT"
- OutFile "..\releases\RayWRT-v1.2-Windows-x64-Setup.exe"
+ OutFile "..\releases\RayWRT-v1.2.1-Windows-x64-Setup.exe"
 !endif
 Name "RayWRT"
-Caption "RayWRT v1.2 Setup"
+Caption "RayWRT v1.2.1 Setup"
 InstallDir "$LOCALAPPDATA\Programs\${ID}"
 InstallDirRegKey HKCU "Software\${ID}" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 BrandingText "RayWRT — Router Configure"
-VIProductVersion "1.2.0.0"
+VIProductVersion "1.2.1.0"
 VIAddVersionKey "ProductName" "RayWRT Setup"
-VIAddVersionKey "FileDescription" "RayWRT v1.2 Installer"
-VIAddVersionKey "FileVersion" "1.2.0"
+VIAddVersionKey "FileDescription" "RayWRT v1.2.1 Installer"
+VIAddVersionKey "FileVersion" "1.2.1"
 VIAddVersionKey "LegalCopyright" "Heygoodbye"
 !define MUI_ICON "..\Assets\RayWRT.ico"
 !define MUI_UNICON "..\Assets\RayWRT.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Install RayWRT v1.2"
+!define MUI_WELCOMEPAGE_TITLE "Install RayWRT v1.2.1"
 !define MUI_WELCOMEPAGE_TEXT "Router Configure by Heygoodbye.$\r$\n$\r$\nThis installer adds RayWRT and an uninstaller for your Windows account. Close RayWRT before updating an existing installation."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${RELEASE}\LICENSE.txt"
@@ -69,7 +69,7 @@ Section "RayWRT (required)" Main
  CreateShortcut "$SMPROGRAMS\${ID}\Uninstall RayWRT.lnk" "$INSTDIR\uninstall.exe"
  WriteRegStr HKCU "Software\${ID}" "InstallDir" "$INSTDIR"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayName" "${ID}"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayVersion" "1.2"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayVersion" "1.2.1"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "Publisher" "Heygoodbye"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "URLInfoAbout" "https://github.com/Heygoodbye"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayIcon" "$INSTDIR\RayWRT.exe"
