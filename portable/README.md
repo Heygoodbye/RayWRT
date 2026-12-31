@@ -1,3 +1,5 @@
+> **Old version. / نسخهٔ قدیمی.** The current theme for all routers: [RayWRT theme 1.3.1](../glass/theme/README.md)
+
 # RayWRT portable installation preview
 
 This archive installs RayWRT 1.1.0 theme, dashboard, Tools, traffic accounting,

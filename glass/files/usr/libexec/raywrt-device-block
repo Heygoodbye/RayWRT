@@ -5,6 +5,8 @@ set -u
 umask 022
 FILE=/etc/nftables.d/20-raywrt-device-block.nft
 LOCK=/var/lock/raywrt-device-block
+lan=$(uci -q get network.lan.device || echo br-lan)
+case "$lan" in ''|*[!A-Za-z0-9._-]*) lan=br-lan;; esac
 
 blocked() { sed -n 's/^# mac \([0-9a-f:]*\)$/\1/p' "$FILE" 2>/dev/null; }
 
@@ -16,7 +18,7 @@ write() { # MACS
     for m in $1; do echo "# mac $m"; done
     echo 'chain raywrt_device_block {'
     echo '  type filter hook prerouting priority raw; policy accept;'
-    echo "  iifname \"br-lan\" ether saddr { $(echo $1 | sed 's/ /, /g') } fib daddr type != { local, multicast, broadcast } counter drop"
+    echo "  iifname \"$lan\" ether saddr { $(echo $1 | sed 's/ /, /g') } fib daddr type != { local, multicast, broadcast } counter drop"
     echo '}'
   } >"$FILE.new" && mv -f "$FILE.new" "$FILE"
 }

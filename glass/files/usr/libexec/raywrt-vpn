@@ -8,6 +8,8 @@
 #   dev:NAME         a tunnel another program runs (OpenVPN); only watched
 #   passwall2        Passwall 2
 set -u
+# Not every OpenWrt image has this command.
+command -v timeout >/dev/null || timeout() { shift; "$@"; }
 umask 077
 
 LIB=/etc/raywrt/vpn

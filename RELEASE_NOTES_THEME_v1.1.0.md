@@ -1,3 +1,5 @@
+> **Old version. / نسخهٔ قدیمی.** The current theme for all routers: [RayWRT theme 1.3.1](glass/theme/README.md)
+
 # RayWRT Theme + Tools 1.1.0
 
 Install RayWRT on an existing OpenWrt router without flashing a sysupgrade image.

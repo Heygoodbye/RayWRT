@@ -11,7 +11,8 @@ now=$(date +%s)
 { read -r when; read -r saved; read -r country; read -r ip; } 2>/dev/null <"$cache" || when=0
 case "${when:-}" in ''|*[!0-9]*) when=0;; esac
 if [ "${saved:-}" != "$key" ] || [ "$((now - when))" -ge 60 ] || [ -z "${ip:-}" ]; then
-  trace=$(curl -4 -s --connect-timeout 4 --max-time 7 https://www.cloudflare.com/cdn-cgi/trace)
+  url=https://www.cloudflare.com/cdn-cgi/trace
+  if command -v curl >/dev/null; then trace=$(curl -4 -s --connect-timeout 4 --max-time 7 $url); else trace=$(wget -4 -q -T 7 -O - $url 2>/dev/null); fi
   country=$(printf '%s\n' "$trace" | sed -n 's/^loc=\([A-Z][A-Z]\)$/\1/p')
   ip=$(printf '%s\n' "$trace" | sed -n 's/^ip=\([0-9.]*\)$/\1/p')
   printf '%s\n%s\n%s\n%s\n' "$now" "$key" "$country" "$ip" >"$cache.$$" && mv -f "$cache.$$" "$cache"

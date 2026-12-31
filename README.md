@@ -15,23 +15,21 @@
 
 ---
 
-> **🧪 Firmware tested on Google WiFi AC-1304 (Gale), OpenWrt 25.12.5. Theme + Tools additionally user-tested on ZTE MF269, OpenWrt 24.10.5. These are separate installation targets; other devices/releases are unverified.**
+> **🧪 The theme installs on any router with OpenWrt 23.05 or newer. The router panel is tested on Google WiFi AC-1304 (Gale), OpenWrt 25.12.5 and 25.12.6. The v1.3.1 theme installer has only been tested on a simulated router so far, so save a backup first.**
 
 RayWRT is a dark green LuCI theme, live dashboard, and router tools package, with Windows and Android companions. Created by [Heygoodbye](https://github.com/Heygoodbye), it uses real router data and keeps native OpenWrt administration accessible.
 
-## 🎨 Install Theme + Tools without flashing
+## 🎨 Install the theme on any router, without flashing
 
-**[Download Theme + Tools 1.1.0](https://github.com/Heygoodbye/RayWRT/releases/tag/theme-v1.1.0)** · [English install guide](portable/MF269.md) · [راهنمای فارسی](portable/FA.md)
+**[Download RayWRT theme 1.3.1](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)** · [Guide / راهنما](glass/theme/README.md)
 
-| Installation | Tested device / OpenWrt | Status |
-| --- | --- | --- |
-| Existing RayWRT firmware image | Google WiFi AC-1304 (Gale) / 25.12.5 | Existing firmware target; clean-sysupgrade acceptance remains pending |
-| Theme + Tools overlay | ZTE MF269 / 24.10.5 (`qualcommax/ipq807x`) | User-confirmed theme, Home/Tools, Wi-Fi/LTE Internet and Terminal |
-| Other models/releases | — | Not verified; not accepted by the MF269 installer |
+It needs OpenWrt 23.05 or newer with LuCI and firewall4, and about 4 MB of free space. Save a backup, copy the file to `/tmp` on the router, and run over SSH:
 
-The theme archive installs on existing OpenWrt without a sysupgrade or reboot. Back up first, transfer the `.tar.gz` to `/tmp`, extract it and run `sh install.sh`; the guides include exact SCP/SSH commands and rollback. It preserves current network, Wi-Fi/LTE and VPN configuration. **Never flash the Gale image onto MF269.**
+```sh
+cd /tmp && tar xzf raywrt-theme-1.3.1.tar.gz && sh raywrt-theme/install.sh
+```
 
-Passwall automatic installation is disabled in the MF269 theme release; compatible third-party packages must be installed separately. Controlled traffic accuracy, MF269 Iran Direct/WireGuard, terminal security and rollback acceptance remain unverified. Companion apps still require RayWRT firmware and reject theme-only installations. Existing preview installs cannot be upgraded in place with this installer. [Bilingual theme release notes](RELEASE_NOTES_THEME_v1.1.0.md).
+Network, Wi-Fi, DNS and firewall settings are not changed. To remove it and get the earlier files back: `sh /root/raywrt-theme-backup/install.sh uninstall`. WireGuard, OpenVPN, AmneziaWG, Passwall and the terminal need their own packages; automatic Passwall installation works only on OpenWrt 25.12. The Windows app 1.3.1 also connects to routers that have only this theme.
 
 ## 🆕 What’s new in v1.3.1
 
@@ -151,42 +149,19 @@ These screenshots show the v1.1 Windows app; v1.2 has a new design, the same on 
 
 ## 📥 Downloads
 
-1. [Google WiFi Gale sysupgrade — OpenWrt 25.12.5](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/raywrt-1.1.0-gale-sysupgrade.bin)
+1. [RayWRT theme — any router with OpenWrt 23.05 or newer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)
 2. [Windows x64 installer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/RayWRT-v1.3.1-Windows-x64-Setup.exe)
-3. [Android universal APK — Android 8+](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/RayWRT-v1.2-Android-universal.apk)
+3. [Router panel update, RayWRT Glass — only for Gale routers that already have RayWRT](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-glass.tar.gz)
 
-4. [New router panel, RayWRT Glass — Gale only](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-glass.tar.gz)
+The files of older releases, including the Gale firmware image and the Android app, are no longer offered for download.
 
-Release notes and SHA256 checksums: [Windows and panel, v1.3.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1) · [Android, v1.2](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2) · [firmware, v1.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
+Release notes and SHA256 checksums: [v1.3.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1)
 
 ## 🚀 Installation
 
-### Recommended: install the GitHub Release sysupgrade — Gale only
+### Router
 
-Download `raywrt-1.1.0-gale-sysupgrade.bin` from [GitHub Releases](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1) and install it through LuCI. This is the recommended installation method.
-
-This `.bin` is a sysupgrade image for a Gale already running OpenWrt. It is not an image for installing from Google's stock firmware. For a stock router, follow the [OpenWrt Google WiFi installation guide](https://openwrt.org/toh/google/wifi) first.
-
-1. Connect your computer to the router by Ethernet. Open LuCI at your router's LAN address, usually `http://192.168.1.1`, and sign in.
-2. Open **System → Backup / Flash Firmware**. Download a configuration backup and keep a matching recovery image available. Read the [Gale recovery guide](release/raywrt-1.1.0-gale/GALE_RECOVERY.md).
-3. Download the Gale sysupgrade from GitHub Releases. The optional checksum check below lets you compare your download with the SHA256 in the release notes.
-
-4. In LuCI's **Flash new firmware image** section, select the `.bin`, upload it, and review the compatibility check. Do not force a mismatched image. This image includes a swconfig-to-DSA compatibility notice; do not preserve incompatible settings.
-5. For a clean first RayWRT installation, clear **Keep settings and retain the current configuration**. This erases saved router settings, including Wi-Fi passwords and VPN configurations. If upgrading an existing compatible RayWRT installation and keeping settings, fresh-install defaults will not replace your custom configuration.
-6. Confirm the flash, keep power connected, and wait for the router to reboot. Reconnect to its LAN and open `http://192.168.1.1` for a clean installation. Both default AP SSIDs are `RayWRT`; configure your root password, Wi-Fi security, WAN, and VPN settings afterward.
-
-<details>
-<summary>🔐 Optional: check the download's SHA256 in Windows PowerShell</summary>
-
-This checks the downloaded file; it does not install or flash firmware. Open PowerShell in the folder containing the sysupgrade and run:
-
-```powershell
-Get-FileHash .\raywrt-1.1.0-gale-sysupgrade.bin -Algorithm SHA256
-```
-
-Compare the result with the firmware SHA256 in the [GitHub Release notes](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1). If they differ, download the file again and do not flash it.
-
-</details>
+If the router does not run OpenWrt yet, install the official image for your model first; for Google WiFi, follow the [OpenWrt guide](https://openwrt.org/toh/google/wifi). Then install the [RayWRT theme](#-install-the-theme-on-any-router-without-flashing). After every OpenWrt upgrade, install the theme again.
 
 ### Windows app
 
@@ -196,7 +171,7 @@ Compare the result with the firmware SHA256 in the [GitHub Release notes](https:
 
 ### Android app
 
-1. Download `RayWRT-v1.2-Android-universal.apk` on a device running Android 8 or newer.
+1. The APK is not offered for download at the moment. Build it with `android/build.ps1`; see the [Android instructions](android/README.md).
 2. Allow **Install unknown apps** for the browser or file manager used to open the APK, then install it. You can disable that permission afterward.
 3. Join the router's network, open RayWRT, enter its SSH address/username/password, and verify the fingerprint before connecting.
 
@@ -217,7 +192,7 @@ The apps control the router; installing an app does not flash firmware or create
 
 Follow [the Gale guide](BUILD_GALE_1.1.0.md) and [portable Linux build guide](release/raywrt-1.1.0-gale/BUILD.md) in Ubuntu/WSL2. Keep pinned OpenWrt/feed revisions and profile `google_wifi`. Expected image: `raywrt-1.1.0-gale-sysupgrade.bin`. Back up before upgrading and follow [Gale recovery preparation](release/raywrt-1.1.0-gale/GALE_RECOVERY.md); verify metadata and SHA256. Fresh stock APs use `RayWRT` on both bands; custom SSIDs are preserved on upgrade.
 
-Build Windows with `companion/RayWRT.Companion.csproj` and its .NET SDK. See [Android instructions](android/README.md) and `android/build.ps1`; the script obtains tools and creates a local signing key. Signing keys, backups, and build caches are excluded from Git. Get the sysupgrade, Windows x64 installer, and Android universal APK from GitHub Releases ([firmware v1.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1), [Windows v1.2.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2.1), [Android v1.2](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2)). SHA256 checksums are provided in the release notes.
+Build Windows with `companion/RayWRT.Companion.csproj` and its .NET SDK. See [Android instructions](android/README.md) and `android/build.ps1`; the script obtains tools and creates a local signing key. Signing keys, backups, and build caches are excluded from Git. Get the theme, Windows x64 installer and router panel from [GitHub Releases](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1).
 
 ## 🙏 License and credits
 

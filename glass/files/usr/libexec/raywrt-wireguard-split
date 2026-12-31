@@ -3,6 +3,8 @@
 # Passwall 2 settings are never changed; only its live nftables table gets a
 # bypass rule, and that rule is removed again when routing is switched off.
 set -u
+# Not every OpenWrt image has this command.
+command -v timeout >/dev/null || timeout() { shift; "$@"; }
 umask 077
 
 TABLE_NAME=raywrt_wg_split

@@ -17,19 +17,25 @@
 
 <div dir="rtl">
 
-> **🧪 فریمور روی <span dir="ltr">Google WiFi AC-1304 (Gale) / OpenWrt 25.12.5</span> تست شده. نسخهٔ جداگانهٔ تم و ابزارها هم روی <span dir="ltr">ZTE MF269 / OpenWrt 24.10.5</span> تست کاربری شده. مدل‌ها و نسخه‌های دیگه هنوز تأیید نشده‌ان.**
+> **🧪 تم روی هر روتری با <span dir="ltr">OpenWrt 23.05</span> یا جدیدتر نصب می‌شه. پنل روتر روی <span dir="ltr">Google WiFi AC-1304 (Gale) / OpenWrt 25.12.5</span> و <span dir="ltr">25.12.6</span> تست شده. نصب‌کنندهٔ تم ۱.۳.۱ فعلاً فقط روی یه روتر شبیه‌سازی‌شده تست شده، پس اول بکاپ بگیر.**
 
 <span dir="ltr">RayWRT</span> یه تم تیره و سبز برای <span dir="ltr">LuCI</span> داره، با داشبورد زنده و ابزارهایی که مدیریت روتر رو راحت‌تر می‌کنن. برنامه ویندوز و اندروید هم داره تا از گوشی یا کامپیوتر روترت رو کنترل کنی. این پروژه رو [<span dir="ltr">Heygoodbye</span>](https://github.com/Heygoodbye) ساخته و همه اطلاعاتش از خود روتر میاد؛ صفحات اصلی <span dir="ltr">OpenWrt</span> هم همچنان در دسترس هستن.
 
-## 🎨 نصب تم و ابزارها بدون فلش فریمور
+## 🎨 نصب تم روی هر روتری، بدون فلش
 
-**[دانلود تم و ابزارهای نسخهٔ ۱.۱.۰](https://github.com/Heygoodbye/RayWRT/releases/tag/theme-v1.1.0)** · [راهنمای نصب فارسی](portable/FA.md) · [English](portable/MF269.md)
+**[دانلود تم RayWRT نسخهٔ ۱.۳.۱](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)** · [راهنما](glass/theme/README.md)
 
-این نسخه برای <span dir="ltr">ZTE MF269 / OpenWrt 24.10.5</span> است. طبق تأیید کاربر، تم، صفحهٔ اصلی و Tools، اینترنت وای‌فای/LTE و ترمینال روی دستگاه دوستش کار می‌کنن. این با تست کامل همهٔ قابلیت‌ها فرق داره؛ مدل‌ها و نسخه‌های دیگه هنوز تأیید نشده‌ان و نصب‌کننده فقط همین مدل و نسخه رو قبول می‌کنه.
+<span dir="ltr">OpenWrt 23.05</span> یا جدیدتر با <span dir="ltr">LuCI</span> و <span dir="ltr">firewall4</span> و حدود ۴ مگابایت فضای خالی لازم داره. اول بکاپ بگیر، فایل رو توی <code dir="ltr">/tmp</code> روتر بذار و این رو توی <span dir="ltr">SSH</span> بزن:
 
-فایل آرشیو تم رو از ریلیز بگیر، بکاپ تنظیمات بساز، با SCP داخل `/tmp` بریز و بعد از استخراج، `sh install.sh` رو اجرا کن. راهنما دستورهای دقیق، چک‌سام و برگشت از نصب رو داره. نیازی به sysupgrade یا ریبوت نیست و تنظیمات فعلی شبکه، LTE، وای‌فای و VPN حفظ می‌شن. **فریمور Gale رو روی MF269 فلش نکن.**
+<div dir="ltr">
 
-نصب خودکار Passwall فعلاً غیرفعاله و بسته‌های سازگار باید جدا نصب بشن. دقت آمار مصرف، مسیریابی ایران/WireGuard روی MF269، امنیت ترمینال و برگشت از نصب هنوز تأیید کامل نشده. اپ‌های ویندوز/اندروید همچنان فریمور RayWRT می‌خوان و نصب فقط تم رو قبول نمی‌کنن. ارتقای درجا از آرشیو آزمایشی قبلی پشتیبانی نمی‌شه. [جزئیات ریلیز به فارسی و انگلیسی](RELEASE_NOTES_THEME_v1.1.0.md)
+```sh
+cd /tmp && tar xzf raywrt-theme-1.3.1.tar.gz && sh raywrt-theme/install.sh
+```
+
+</div>
+
+تنظیمات شبکه، وای‌فای، <span dir="ltr">DNS</span> و فایروال عوض نمی‌شن. برای حذف و برگشت فایل‌های قبلی: <code dir="ltr">sh /root/raywrt-theme-backup/install.sh uninstall</code>. وایرگارد، <span dir="ltr">OpenVPN</span>، <span dir="ltr">AmneziaWG</span>، پسوال و ترمینال بستهٔ جدا می‌خوان؛ نصب خودکار پسوال فقط روی <span dir="ltr">OpenWrt 25.12</span> کار می‌کنه. اپ ویندوز ۱.۳.۱ به روتری که فقط همین تم رو داره هم وصل می‌شه.
 
 ## 🆕 تغییرات نسخهٔ ۱.۳.۱
 
@@ -157,45 +163,19 @@
 
 ## 📥 دانلود
 
-1. [فریمور گوگل وای‌فای <span dir="ltr">Gale</span> — <span dir="ltr">OpenWrt 25.12.5</span>](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/raywrt-1.1.0-gale-sysupgrade.bin)
+1. [تم RayWRT — هر روتری با <span dir="ltr">OpenWrt 23.05</span> یا جدیدتر](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)
 2. [نصب‌کننده ویندوز ۶۴ بیتی](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/RayWRT-v1.3.1-Windows-x64-Setup.exe)
-3. [اپ یونیورسال اندروید — اندروید ۸ به بالا](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/RayWRT-v1.2-Android-universal.apk)
+3. [آپدیت پنل روتر، RayWRT Glass — فقط <span dir="ltr">Gale</span> که از قبل RayWRT داره](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-glass.tar.gz)
 
-4. [پنل جدید روتر، RayWRT Glass — فقط <span dir="ltr">Gale</span>](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-glass.tar.gz)
+فایل‌های نسخه‌های قبلی، از جمله فریمور <span dir="ltr">Gale</span> و اپ اندروید، دیگه برای دانلود نیستن.
 
-توضیحات انتشار و هش <span dir="ltr">SHA256</span>: [ویندوز و پنل، ۱.۳.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1) · [اندروید، ۱.۲](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2) · [فریمور، ۱.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
+توضیحات انتشار و هش <span dir="ltr">SHA256</span>: [نسخهٔ ۱.۳.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1)
 
 ## 🚀 چطور نصب کنم؟
 
-### روش پیشنهادی: نصب فایل انتشار گیت‌هاب — فقط <span dir="ltr">Gale</span>
+### روتر
 
-فایل <code dir="ltr">raywrt-1.1.0-gale-sysupgrade.bin</code> رو از [بخش انتشار گیت‌هاب](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1) دانلود کن و از پنل روتر نصبش کن. این روش پیشنهادی نصب ماست.
-
-این فایل برای روتریه که از قبل <span dir="ltr">OpenWrt</span> داره؛ برای نصب مستقیم روی فریمور اصلی گوگل نیست. اگه هنوز فریمور گوگل رو داری، اول [راهنمای نصب <span dir="ltr">OpenWrt</span> روی گوگل وای‌فای](https://openwrt.org/toh/google/wifi) رو دنبال کن.
-
-1. کامپیوتر رو با کابل شبکه به روتر وصل کن. پنل رو با آدرس فعلی روتر، معمولاً <code dir="ltr">http://192.168.1.1</code>، باز کن و وارد شو.
-2. از مسیر <span dir="ltr">System → Backup / Flash Firmware</span> بکاپ تنظیمات رو دانلود کن. یه ایمیج سالم برای برگشت هم نگه دار و [راهنمای بازیابی](release/raywrt-1.1.0-gale/GALE_RECOVERY.md) رو بخون.
-3. فایل فریمور رو از بخش انتشار گیت‌هاب بگیر. اگه خواستی، از بخش بازشونده پایین هش فایل دانلودشده رو با هش توضیحات انتشار مقایسه کن.
-4. توی بخش <span dir="ltr">Flash new firmware image</span> فایل <code dir="ltr">.bin</code> رو آپلود کن و نتیجه بررسی سازگاری رو بخون. اگه ناسازگاری دیدی، با گزینه اجبار ادامه نده. ایمیج پیام تغییر <span dir="ltr">swconfig</span> به <span dir="ltr">DSA</span> داره؛ تنظیمات ناسازگار رو نگه ندار.
-5. برای اولین نصب تمیز، تیک <span dir="ltr">Keep settings and retain the current configuration</span> رو بردار. این کار تنظیمات قبلی، رمز وای‌فای و کانفیگ‌های وی‌پی‌ان رو پاک می‌کنه. اگه از یه نسخه سازگار <span dir="ltr">RayWRT</span> ارتقا می‌دی و تنظیمات رو نگه می‌داری، پیش‌فرض‌های نصب جدید جای تنظیمات شخصی‌ات رو نمی‌گیرن.
-6. فلش رو تأیید کن، برق رو قطع نکن و منتظر ریبوت بمون. بعد از نصب تمیز دوباره به شبکه روتر وصل شو و <code dir="ltr">http://192.168.1.1</code> رو باز کن. اسم پیش‌فرض هر دو وای‌فای <span dir="ltr">RayWRT</span> می‌شه؛ بعدش رمز مدیریت، امنیت وای‌فای، اینترنت و وی‌پی‌ان رو تنظیم کن.
-
-<details>
-<summary>🔐 اختیاری: بررسی هش فایل در پاورشل ویندوز — برای باز کردن کلیک کن</summary>
-
-این دستور فقط فایل دانلودشده رو بررسی می‌کنه؛ فریمور رو نصب یا فلش نمی‌کنه. توی پوشه‌ای که فایل رو دانلود کردی، <span dir="ltr">PowerShell</span> رو باز کن و این دستور رو بزن:
-
-<div dir="ltr">
-
-```powershell
-Get-FileHash .\raywrt-1.1.0-gale-sysupgrade.bin -Algorithm SHA256
-```
-
-</div>
-
-نتیجه رو با هش <span dir="ltr">SHA256</span> فریمور توی [توضیحات انتشار گیت‌هاب](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1) مقایسه کن. اگه یکی نبودن، فایل رو دوباره دانلود کن و فلش نکن.
-
-</details>
+اگه روترت هنوز <span dir="ltr">OpenWrt</span> نداره، اول ایمیج رسمی مدل خودت رو نصب کن؛ برای گوگل وای‌فای [این راهنما](https://openwrt.org/toh/google/wifi) رو ببین. بعد تم <span dir="ltr">RayWRT</span> رو مثل بخش اول همین صفحه نصب کن. بعد از هر آپدیت <span dir="ltr">OpenWrt</span> باید تم رو دوباره نصب کنی.
 
 ### اپ ویندوز
 
@@ -205,7 +185,7 @@ Get-FileHash .\raywrt-1.1.0-gale-sysupgrade.bin -Algorithm SHA256
 
 ### اپ اندروید
 
-1. فایل <span dir="ltr">APK</span> یونیورسال رو روی گوشی با اندروید ۸ یا جدیدتر دانلود کن.
+1. فایل <span dir="ltr">APK</span> فعلاً برای دانلود نیست. با <code dir="ltr">android/build.ps1</code> بسازش؛ [راهنما](android/README.md) رو ببین.
 2. برای مرورگر یا فایل‌منیجری که فایل رو باز می‌کنه، اجازه «نصب برنامه‌های ناشناس» رو بده و اپ رو نصب کن. بعدش می‌تونی این اجازه رو خاموش کنی.
 3. به شبکه روتر وصل شو، اپ رو باز کن، آدرس و اطلاعات ورود <span dir="ltr">SSH</span> رو وارد کن و قبل از اتصال اثر انگشت رو بررسی کن.
 
@@ -228,7 +208,7 @@ Get-FileHash .\raywrt-1.1.0-gale-sysupgrade.bin -Algorithm SHA256
 
 ویندوز از <code dir="ltr">companion/RayWRT.Companion.csproj</code> با <span dir="ltr">SDK</span> مشخص‌شده ساخته می‌شه. برای اندروید هم [راهنما](android/README.md) و <code dir="ltr">android/build.ps1</code> رو ببین؛ اسکریپت ابزارها رو می‌گیره و یه کلید امضای محلی می‌سازه. کلیدها، بکاپ‌ها و کش ساخت وارد <span dir="ltr">Git</span> نمی‌شن.
 
-📥 فایل <span dir="ltr">sysupgrade</span>، نصب‌کننده ویندوز و <span dir="ltr">APK</span> یونیورسال اندروید توی <span dir="ltr">GitHub Releases</span> هستن ([فریمور ۱.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)، [ویندوز ۱.۲.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2.1)، [اندروید ۱.۲](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2)). هش <span dir="ltr">SHA256</span> هر فایل هم توی توضیحات انتشار هست.
+📥 تم، نصب‌کننده ویندوز و پنل روتر توی [<span dir="ltr">GitHub Releases</span>](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1) هستن و هش <span dir="ltr">SHA256</span> هر فایل کنارشه.
 
 ## 🙏 مجوز و تشکر از پروژه‌های دیگه
 
