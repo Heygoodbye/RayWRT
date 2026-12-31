@@ -5,12 +5,12 @@
 <h3 align="center">داشبورد روتر و اپ‌های ویندوز و اندروید</h3>
 <p align="center" dir="rtl">یه پنل مدرن با آمار زنده مصرف اینترنت، مدیریت وی‌پی‌ان و مسیریابی مستقیم ایران.<br>روترت رو از پنل وب، ویندوز یا اندروید کنترل کن.</p>
 <p align="center">
-  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/release-v1.2.1-29ba79" alt="Release v1.2.1"></a>
+  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.0"><img src="https://img.shields.io/badge/release-v1.3.0-29ba79" alt="Release v1.3.0"></a>
   <img src="https://img.shields.io/badge/OpenWrt-25.12.5-1685c5" alt="OpenWrt 25.12.5">
   <img src="https://img.shields.io/badge/apps-Windows%20%7C%20Android-29ba79" alt="Windows and Android apps">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-697782" alt="Apache 2.0 license"></a>
 </p>
-<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2.1">📥 دانلود آخرین نسخه</a></p>
+<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.0">📥 دانلود آخرین نسخه</a></p>
 <p align="center"><a href="english.md">English</a> · <a href="FA.md">فارسی</a></p>
 
 ---
@@ -30,6 +30,10 @@
 فایل آرشیو تم رو از ریلیز بگیر، بکاپ تنظیمات بساز، با SCP داخل `/tmp` بریز و بعد از استخراج، `sh install.sh` رو اجرا کن. راهنما دستورهای دقیق، چک‌سام و برگشت از نصب رو داره. نیازی به sysupgrade یا ریبوت نیست و تنظیمات فعلی شبکه، LTE، وای‌فای و VPN حفظ می‌شن. **فریمور Gale رو روی MF269 فلش نکن.**
 
 نصب خودکار Passwall فعلاً غیرفعاله و بسته‌های سازگار باید جدا نصب بشن. دقت آمار مصرف، مسیریابی ایران/WireGuard روی MF269، امنیت ترمینال و برگشت از نصب هنوز تأیید کامل نشده. اپ‌های ویندوز/اندروید همچنان فریمور RayWRT می‌خوان و نصب فقط تم رو قبول نمی‌کنن. ارتقای درجا از آرشیو آزمایشی قبلی پشتیبانی نمی‌شه. [جزئیات ریلیز به فارسی و انگلیسی](RELEASE_NOTES_THEME_v1.1.0.md)
+
+## 🆕 تغییرات نسخهٔ ۱.۳.۰
+
+اپ ویندوز حالا ترمینال، ارسال فایل به روتر، بکاپ گرفتن و برگردوندن، نصب فریمور، ریست فکتوری و آپدیت خودکار داره. ترمینال و ارسال فایل روی روترهای بدون RayWRT هم کار می‌کنن. پنل روتر همون ۱.۲.۱ و اپ اندروید همون ۱.۲ هستن. [توضیحات](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.0)
 
 ## 🆕 تغییرات نسخهٔ ۱.۲.۱
 
@@ -150,12 +154,12 @@
 ## 📥 دانلود
 
 1. [فریمور گوگل وای‌فای <span dir="ltr">Gale</span> — <span dir="ltr">OpenWrt 25.12.5</span>](https://github.com/Heygoodbye/RayWRT/releases/download/v1.1/raywrt-1.1.0-gale-sysupgrade.bin)
-2. [نصب‌کننده ویندوز ۶۴ بیتی](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2.1/RayWRT-v1.2.1-Windows-x64-Setup.exe)
+2. [نصب‌کننده ویندوز ۶۴ بیتی](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.0/RayWRT-v1.3.0-Windows-x64-Setup.exe)
 3. [اپ یونیورسال اندروید — اندروید ۸ به بالا](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2/RayWRT-v1.2-Android-universal.apk)
 
 4. [پنل جدید روتر، RayWRT Glass — فقط <span dir="ltr">Gale</span>](https://github.com/Heygoodbye/RayWRT/releases/download/v1.2.1/raywrt-glass.tar.gz)
 
-توضیحات انتشار و هش <span dir="ltr">SHA256</span>: [ویندوز و پنل، ۱.۲.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2.1) · [اندروید، ۱.۲](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2) · [فریمور، ۱.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
+توضیحات انتشار و هش <span dir="ltr">SHA256</span>: [ویندوز، ۱.۳.۰](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.0) · [پنل، ۱.۲.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2.1) · [اندروید، ۱.۲](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.2) · [فریمور، ۱.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.1)
 
 ## 🚀 چطور نصب کنم؟
 

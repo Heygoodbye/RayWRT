@@ -55,6 +55,21 @@ echo @@blocked; [ ! -x /usr/libexec/raywrt-device-block ] || /usr/libexec/raywrt
 true`,
 	log: 'logread | tail -n 250',
 	ping: LIB + 'raywrt-diagnostics run',
+	// Reads an uploaded backup without unpacking it. Radio paths differ between router models.
+	backupCheck: String.raw`f=/tmp/raywrt-restore.tar.gz; list=$(tar tzf "$f" 2>/dev/null) || { echo 'This is not a readable backup file.' >&2; exit 1; }
+echo "$list" | grep -q '^\(\./\)\{0,1\}etc/config/network$' && ! echo "$list" | grep -qE '(^|/)\.\.(/|$)|^/' || { echo 'This is not an OpenWrt backup.' >&2; exit 1; }
+wifi=$(echo "$list" | grep 'etc/config/wireless$' | head -n 1); mine=$(sed -n "s/.*option path '\(.*\)'/\1/p" /etc/config/wireless)
+if [ -n "$wifi" ] && [ -n "$mine" ]; then theirs=$(tar xzOf "$f" "$wifi" | sed -n "s/.*option path '\(.*\)'/\1/p"); if [ -n "$theirs" ] && ! echo "$theirs" | grep -qxF "$mine"; then echo 'This backup is from another router model.' >&2; exit 1; fi; fi
+echo "$list" | grep -vc '/$'`,
+	backupRestore: String.raw`sysupgrade -r /tmp/raywrt-restore.tar.gz >&2 || exit 1; rm -f /tmp/raywrt-restore.tar.gz; sync; (sleep 2; reboot) </dev/null >/dev/null 2>&1 &`,
+	// The same test sysupgrade runs itself; nothing is written to flash here.
+	firmwareCheck: String.raw`f=/tmp/raywrt-firmware.bin; r=$(/usr/libexec/validate_firmware_image "$f" 2>/dev/null)
+[ "$(echo "$r" | jsonfilter -e '@.valid' 2>/dev/null)" = true ] && sysupgrade -T "$f" >/dev/null 2>&1 || { rm -f "$f"; echo 'This firmware is not made for this router, or the file is damaged.' >&2; exit 1; }
+echo "keep=$(echo "$r" | jsonfilter -e '@.allow_backup')"; fwtool -q -i /tmp/raywrt-firmware.json "$f" 2>/dev/null; echo "new=$(jsonfilter -i /tmp/raywrt-firmware.json -e '@.version.version' 2>/dev/null) $(jsonfilter -i /tmp/raywrt-firmware.json -e '@.version.revision' 2>/dev/null)"; rm -f /tmp/raywrt-firmware.json; . /etc/openwrt_release; echo "now=$DISTRIB_RELEASE $DISTRIB_REVISION"`,
+	firmwareInstall: String.raw`[ -s /tmp/raywrt-firmware.bin ] || { echo 'The firmware file is no longer on the router. Choose it again.' >&2; exit 1; }
+if [ "$1" = keep ]; then set -- -k; else set -- -n; fi; (sleep 2; exec setsid sysupgrade "$@" /tmp/raywrt-firmware.bin) </dev/null >/tmp/raywrt-firmware.log 2>&1 &`,
+	cleanUploads: 'rm -f /tmp/raywrt-restore.tar.gz /tmp/raywrt-firmware.bin',
+	factoryReset: String.raw`grep -q ' /overlay ' /proc/mounts && [ -x /sbin/firstboot ] || { echo 'This router cannot be reset from here.' >&2; exit 1; }; (sleep 2; exec setsid firstboot -y -r) </dev/null >/dev/null 2>&1 &`,
 	reboot: '(sleep 2; reboot) </dev/null >/dev/null 2>&1 &',
 	restartWifi: '(sleep 1; wifi reload) </dev/null >/dev/null 2>&1 &',
 	restartWan: 'w=$(uci -q get raywrt.wireguard_split.wan_interface || echo wan); ifdown "$w"; sleep 1; ifup "$w"',

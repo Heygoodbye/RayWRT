@@ -2,33 +2,35 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
+Var Update
 !ifndef RELEASE
- !define RELEASE "..\releases\final-v1.2.1-release"
+ !define RELEASE "..\releases\final-v1.3.0-release"
 !endif
 !ifdef TESTMODE
  !define ID "RayWRT-Installer-Test"
  OutFile "..\..\.android-tools\RayWRT-test-setup.exe"
 !else
  !define ID "RayWRT"
- OutFile "..\releases\RayWRT-v1.2.1-Windows-x64-Setup.exe"
+ OutFile "..\releases\RayWRT-v1.3.0-Windows-x64-Setup.exe"
 !endif
 Name "RayWRT"
-Caption "RayWRT v1.2.1 Setup"
+Caption "RayWRT v1.3.0 Setup"
 InstallDir "$LOCALAPPDATA\Programs\${ID}"
 InstallDirRegKey HKCU "Software\${ID}" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 SetCompressorDictSize 32
 BrandingText "RayWRT — Router Configure"
-VIProductVersion "1.2.1.0"
+VIProductVersion "1.3.0.0"
 VIAddVersionKey "ProductName" "RayWRT Setup"
-VIAddVersionKey "FileDescription" "RayWRT v1.2.1 Installer"
-VIAddVersionKey "FileVersion" "1.2.1"
+VIAddVersionKey "FileDescription" "RayWRT v1.3.0 Installer"
+VIAddVersionKey "FileVersion" "1.3.0"
 VIAddVersionKey "LegalCopyright" "Heygoodbye"
 !define MUI_ICON "..\Assets\RayWRT.ico"
 !define MUI_UNICON "..\Assets\RayWRT.ico"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Install RayWRT v1.2.1"
+!define MUI_WELCOMEPAGE_TITLE "Install RayWRT v1.3.0"
 !define MUI_WELCOMEPAGE_TEXT "Router Configure by Heygoodbye.$\r$\n$\r$\nThis installer adds RayWRT and an uninstaller for your Windows account. Close RayWRT before updating an existing installation."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${RELEASE}\LICENSE.txt"
@@ -49,11 +51,38 @@ Function .onInit
   Abort
  ${EndIf}
  SetShellVarContext current
+ ; The app starts "Setup.exe /S /UPDATE" and closes; it is opened again at the end.
+ ${GetParameters} $R0
+ ClearErrors
+ ${GetOptions} $R0 "/UPDATE" $R1
+ ${IfNot} ${Errors}
+  StrCpy $Update 1
+ ${EndIf}
 FunctionEnd
 
 Section "RayWRT (required)" Main
  SectionIn RO
  SetOutPath "$INSTDIR"
+ ; Windows locks the program file until RayWRT has closed.
+ StrCpy $R2 0
+ ${DoWhile} ${FileExists} "$INSTDIR\RayWRT.exe"
+  ClearErrors
+  FileOpen $R3 "$INSTDIR\RayWRT.exe" a
+  ${IfNot} ${Errors}
+   FileClose $R3
+   ${ExitDo}
+  ${EndIf}
+  IntOp $R2 $R2 + 1
+  ${If} $R2 > 60
+   ${If} $Update == 1
+    Exec '"$INSTDIR\RayWRT.exe"'
+   ${EndIf}
+   MessageBox MB_ICONSTOP "RayWRT is still open. Close it and run the installer again." /SD IDOK
+   SetErrorLevel 2
+   Quit
+  ${EndIf}
+  Sleep 500
+ ${Loop}
  File "${RELEASE}\RayWRT.exe"
  File "${RELEASE}\README.md"
  File "${RELEASE}\LICENSE.txt"
@@ -69,7 +98,7 @@ Section "RayWRT (required)" Main
  CreateShortcut "$SMPROGRAMS\${ID}\Uninstall RayWRT.lnk" "$INSTDIR\uninstall.exe"
  WriteRegStr HKCU "Software\${ID}" "InstallDir" "$INSTDIR"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayName" "${ID}"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayVersion" "1.2.1"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayVersion" "1.3.0"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "Publisher" "Heygoodbye"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "URLInfoAbout" "https://github.com/Heygoodbye"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "DisplayIcon" "$INSTDIR\RayWRT.exe"
@@ -78,6 +107,9 @@ Section "RayWRT (required)" Main
  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "NoModify" 1
  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "NoRepair" 1
  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${ID}" "EstimatedSize" 74000
+ ${If} $Update == 1
+  Exec '"$INSTDIR\RayWRT.exe"'
+ ${EndIf}
 SectionEnd
 Section /o "Desktop shortcut" Desktop
  CreateShortcut "$DESKTOP\${ID}.lnk" "$INSTDIR\RayWRT.exe"

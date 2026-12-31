@@ -20,7 +20,7 @@ function fill(el, ...kids) { el.textContent = ''; add(el, kids); return el; }
 const PATHS = {
 	home: 'M3 11l9-8 9 8M5.5 9.5V20h13V9.5M10 20v-6h4v6', shield: 'M12 2.5l8 3v6c0 5-3.4 8.3-8 10-4.6-1.7-8-5-8-10v-6zM8.8 12l2.3 2.3 4.2-4.4',
 	wifi: 'M2.5 9a14 14 0 0 1 19 0M5.8 12.8a9 9 0 0 1 12.4 0M9 16.4a4.4 4.4 0 0 1 6 0M12 20h.01', devices: 'M3 5h13v9H3zM1.5 18H13M17.5 9H22v11h-6v-4M19 17.5h.01',
-	tools: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', globe: 'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zM2.5 12h19M12 2.5c5 5.5 5 13.500 0 19M12 2.500c-5 5.500-5 13.500 0 19', dots: 'M5 12h.01M12 12h.01M19 12h.01'
+	terminal: 'M3 5h18v14H3zM7 9.5l3 2.5-3 2.5M12.5 15h4', tools: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', globe: 'M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zM2.5 12h19M12 2.5c5 5.5 5 13.500 0 19M12 2.500c-5 5.500-5 13.500 0 19', dots: 'M5 12h.01M12 12h.01M19 12h.01'
 };
 function icon(name) {
 	const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
@@ -38,7 +38,7 @@ const speed = n => { n = n * 8 / 1e6; return (n < 10 ? n.toFixed(1) : n.toFixed(
 const span = s => { s = Math.floor(s); const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? d + 'd ' + hh + 'h' : hh ? hh + 'h ' + m + 'm' : m + 'm'; };
 
 /* ---------- state ---------- */
-const S = { page: 'home', connected: false, host: '', user: 'root', has: new Set(), busy: false, cache: {} };
+const S = { native: {}, page: 'home', connected: false, host: '', user: 'root', has: new Set(), busy: false, cache: {} };
 const pref = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
 
 async function exec(script, args = [], opts = {}) {
@@ -96,12 +96,16 @@ async function connect(host, user, password) {
 	await identify(host, user);
 }
 async function identify(host, user) {
-	let info;
+	let info, plain = false;
 	try { info = parts(await Bridge.call('exec', { command: 'sh -c ' + quote(SCRIPTS.identity), input: '', timeout: 15 })); }
-	catch (e) { await Bridge.call('disconnect').catch(() => {}); throw e; }
-	S.host = host; S.user = user; S.connected = true; S.board = json(info.board); S.has = new Set((info.has || '').split('\n').filter(Boolean)); S.open = (info.open || '').trim() === 'yes'; S.cache = {}; S.last = null; S.track = [];
+	catch (e) {
+		// The terminal and file sending need nothing from RayWRT, so they work on any router with SSH.
+		if (e.lost || !S.native.terminal || !e.message.startsWith('RayWRT firmware could not be verified')) { await Bridge.call('disconnect').catch(() => {}); throw e; }
+		info = {}; plain = true;
+	}
+	S.host = host; S.user = user; S.connected = true; S.plain = plain; S.board = json(info.board); S.has = new Set((info.has || '').split('\n').filter(Boolean)); S.open = (info.open || '').trim() === 'yes'; S.cache = {}; S.last = null; S.track = [];
 	pref.set('host', host); pref.set('user', user);
-	shell(); go('home'); loop();
+	shell(); go(plain ? 'terminal' : 'home'); loop();
 }
 async function lost() {
 	if (!S.connected || S.recovering) return;
@@ -115,7 +119,7 @@ async function lost() {
 	S.recovering = false;
 	if (S.connected) { leave(); toast(t('The router did not come back. Connect again.'), true); }
 }
-function leave() { S.connected = false; Bridge.call('disconnect').catch(() => {}); login(); }
+function leave() { S.connected = false; dropTerminal(); Bridge.call('disconnect').catch(() => {}); login(); }
 
 function login() {
 	const host = h('input', { value: pref.get('host') || '192.168.1.1', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', class: 'ltr', dir: 'ltr' });
@@ -139,16 +143,16 @@ function login() {
 const langButton = () => h('button', { class: 'btn small', type: 'button', onclick: () => { setLang(LANG === 'fa' ? 'en' : 'fa'); pref.set('lang', LANG); nameButtons(); if (S.connected) { shell(); go(S.page); } else login(); } }, LANG === 'fa' ? 'English' : 'فارسی');
 
 /* ---------- frame ---------- */
-const PAGES = [['home', 'home', 'Home'], ['vpn', 'shield', 'VPN'], ['wifi', 'wifi', 'Wi-Fi'], ['devices', 'devices', 'Devices'], ['tools', 'tools', 'Tools']];
+const PAGES = [['home', 'home', 'Home'], ['vpn', 'shield', 'VPN'], ['wifi', 'wifi', 'Wi-Fi'], ['devices', 'devices', 'Devices'], ['terminal', 'terminal', 'Terminal'], ['tools', 'tools', 'Tools']];
 let nav, scroll;
 function shell() {
 	nav = h('nav', { class: 'glass', 'aria-label': t('Sections') }, h('div', { class: 'brand' }, h('img', { class: 'mark sm', src: 'logo.svg', alt: '' }), 'RayWRT'),
-		PAGES.map(([id, ic, label]) => h('button', { type: 'button', 'data-page': id, onclick: () => go(id) }, icon(ic), h('span', {}, t(label)))));
+		PAGES.filter(([id]) => S.plain ? id === 'terminal' : id !== 'terminal' || S.native.terminal).map(([id, ic, label]) => h('button', { type: 'button', 'data-page': id, onclick: () => go(id) }, icon(ic), h('span', {}, t(label)))));
 	scroll = h('main', { class: 'scroll' });
 	fill(root, scroll, nav);
 }
 function go(id) {
-	S.page = id;
+	S.page = id; scroll.classList.toggle('full', id === 'terminal');
 	nav.querySelectorAll('button').forEach(b => { if (b.dataset.page === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 	const view = VIEWS[id]();
 	S.view = view;
@@ -429,9 +433,177 @@ VIEWS.tools = () => {
 		h('section', { class: 'card stack' }, h('h2', {}, t('Game server ping')), h('p', { class: 'note' }, t('Measured from the router, through the VPN you use now.')), h('div', { class: 'acts' }, h('button', { class: 'btn main', type: 'button', onclick: ping }, t('Run test'))), results),
 		h('div', { class: 'stack' }, h('section', { class: 'card stack' }, h('h2', {}, t('Restart')), h('div', { class: 'acts' }, restart('Restart Wi-Fi', 'All Wi-Fi devices disconnect for a few seconds.', SCRIPTS.restartWifi, 'Wi-Fi is restarting.'), restart('Restart internet', 'The internet is off for a few seconds.', SCRIPTS.restartWan, 'The internet connection was restarted.'), restart('Restart router', 'Everything disconnects for about two minutes.', SCRIPTS.reboot, 'The router is restarting.'))),
 			h('section', { class: 'card stack' }, h('h2', {}, t('Router')), h('div', { class: 'facts' }, [['Model', b.model], ['System', (b.release || {}).description], ['Address', S.host]].map(([k, v]) => h('div', {}, h('span', {}, t(k)), h('strong', {}, ltr(v || '—'))))), h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: () => Bridge.call('open', { url: web }) }, t('Open web panel')), h('button', { class: 'btn', type: 'button', onclick: setPassword }, t('Router password')), h('button', { class: 'btn danger', type: 'button', onclick: leave }, t('Disconnect')))),
-			h('section', { class: 'card stack' }, h('h2', {}, t('App')), h('label', {}, t('Appearance'), theme), h('div', { class: 'acts' }, langButton(), h('button', { class: 'btn small', type: 'button', onclick: () => Bridge.call('open', { url: 'https://github.com/Heygoodbye/RayWRT' }) }, 'GitHub')), h('p', { class: 'note' }, ltr('RayWRT ' + (S.version || '') + ' · Heygoodbye'))))),
+			h('section', { class: 'card stack' }, h('h2', {}, t('Backup and firmware')), S.native.files ? h('p', { class: 'note' }, t('A backup contains your passwords and VPN keys. Keep it private.')) : '', h('div', { class: 'acts' },
+				S.native.files ? [[ 'Save backup', saveBackup ], [ 'Restore backup', restoreBackup ], [ 'Update firmware', updateFirmware ]].map(([label, run]) => h('button', { class: 'btn', type: 'button', onclick: () => Promise.resolve(run()).catch(e => toast(t(e.message), true)) }, t(label))) : '', h('button', { class: 'btn danger', type: 'button', onclick: factoryReset }, t('Factory reset')))),
+			h('section', { class: 'card stack' }, h('h2', {}, t('App')), h('label', {}, t('Appearance'), theme), h('div', { class: 'acts' }, langButton(), S.native.updates ? h('button', { class: 'btn small', type: 'button', onclick: () => act(async () => { if (!await checkUpdate(true)) return 'You have the latest version.'; }) }, t('Check for updates')) : '', h('button', { class: 'btn small', type: 'button', onclick: () => Bridge.call('open', { url: 'https://github.com/Heygoodbye/RayWRT' }) }, 'GitHub')), h('p', { class: 'note' }, ltr('RayWRT ' + (S.version || '') + ' · Heygoodbye'))))),
 		h('section', { class: 'card stack' }, h('div', { class: 'row' }, h('h2', {}, t('System log')), logButton), log)) };
 };
+
+/* ---------- backup, firmware and factory reset ---------- */
+// The router restarts with settings this app may not know, so sign in again.
+function restarted(text) { leave(); dialog(t('The router is restarting'), h('p', { class: 'note' }, t(text)), [[t('OK'), true, 'main']]); }
+async function saveBackup() { return act(async () => { toast(t('Making the backup…')); const name = await Bridge.call('backup-save'); return name ? t('Backup saved:') + ' ' + name : ''; }); }
+// Sends the chosen file to /tmp and returns what the check script says about it.
+async function inspect(kind, name, script) {
+	const [file] = await Bridge.call('files-pick', { kind });
+	if (!file) return null;
+	let info = null;
+	await act(async () => {
+		toast(t('Checking the file on the router…'));
+		await Bridge.call('file-send', { file: file.file, folder: '/tmp', name, replace: true });
+		try { info = { file, text: await exec(script, [], { shell: true, timeout: 90 }) }; }
+		catch (e) { await exec(SCRIPTS.cleanUploads).catch(() => {}); throw e; }
+	}, false);
+	document.querySelectorAll('.toast:not(.bad)').forEach(x => x.remove());
+	return info;
+}
+const cleanUploads = () => exec(SCRIPTS.cleanUploads).catch(() => {});
+async function restoreBackup() {
+	if (sending) return toast(t('Wait until the current task is finished.'), true);
+	const got = await inspect('backup', 'raywrt-restore.tar.gz', SCRIPTS.backupCheck);
+	if (!got) return;
+	const yes = await dialog(t('Restore this backup?'), h('div', { class: 'stack' }, h('p', {}, ltr(got.file.name)), h('p', { class: 'note' }, t('Files in this backup:') + ' ', ltr(got.text.trim())),
+		h('p', { class: 'note' }, t('It replaces the settings, Wi-Fi names, VPNs and router password with the ones in the backup, then the router restarts.')), h('p', { class: 'note' }, t('Save a backup of the current settings first, so you can go back.'))),
+		[[t('Cancel'), ''], [t('Save backup first'), 'save'], [t('Restore'), 'go', 'danger']]);
+	if (yes === 'save') { await cleanUploads(); await saveBackup(); return; }
+	if (yes !== 'go') return cleanUploads();
+	if (await act(() => exec(SCRIPTS.backupRestore, [], { shell: true, timeout: 60 }), false)) restarted('Wait about two minutes, then connect with the address and password from the backup.');
+}
+async function updateFirmware() {
+	if (sending) return toast(t('Wait until the current task is finished.'), true);
+	const got = await inspect('firmware', 'raywrt-firmware.bin', SCRIPTS.firmwareCheck);
+	if (!got) return;
+	const p = pairs(got.text), can = p.keep !== 'false', keep = h('input', { type: 'checkbox', checked: can, disabled: !can });
+	const yes = await dialog(t('Install this firmware?'), h('div', { class: 'stack' }, h('p', {}, ltr(got.file.name)),
+		h('div', { class: 'facts' }, h('div', {}, h('span', {}, t('Installed now')), h('strong', {}, ltr(p.now || '—'))), h('div', {}, h('span', {}, t('This file')), h('strong', {}, ltr(p.new || '—')))),
+		h('label', { class: 'tick' }, keep, h('span', {}, t('Keep my settings'))), can ? '' : h('p', { class: 'warm' }, t('This firmware cannot keep the settings.')),
+		h('p', { class: 'note' }, t('The file fits this router. Packages added later, such as AmneziaWG, and the RayWRT Glass panel must be installed again afterwards.')), h('p', { class: 'warm' }, t('Do not unplug the router until it is back. It takes about five minutes.'))),
+		[[t('Cancel'), ''], [t('Save backup first'), 'save'], [t('Install firmware'), 'go', 'danger']]);
+	if (yes === 'save') { await cleanUploads(); await saveBackup(); return; }
+	if (yes !== 'go') return cleanUploads();
+	const kept = keep.checked;
+	if (await act(() => exec(SCRIPTS.firmwareInstall, [kept ? 'keep' : 'clean'], { timeout: 30 }), false)) restarted(kept ? 'The firmware is being installed. Do not unplug the router. Connect again in about five minutes.' : 'The firmware is being installed without your settings. Do not unplug the router. Connect again in about five minutes, usually at 192.168.1.1 without a password.');
+}
+async function factoryReset() {
+	const word = h('input', { dir: 'ltr', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters' });
+	const native = S.native.files, yes = await dialog(t('Reset the router to factory settings?'), h('div', { class: 'stack form' }, h('p', { class: 'note' }, t('This deletes all settings, VPNs, Wi-Fi names, passwords and added packages. It cannot be undone without a backup.')), h('label', {}, t('Type RESET to confirm'), word)),
+		[[t('Cancel'), ''], ...(native ? [[t('Save backup first'), 'save']] : []), [t('Factory reset'), 'go', 'danger']]);
+	if (yes === 'save') return saveBackup();
+	if (yes !== 'go') return;
+	if (word.value.trim().toUpperCase() !== 'RESET') return toast(t('Nothing was reset. Type RESET to confirm.'), true);
+	if (await act(() => exec(SCRIPTS.factoryReset, [], { shell: true, timeout: 20 }), false)) restarted('Everything is being reset. Connect again in about three minutes, usually at 192.168.1.1 without a password, over cable or the default Wi-Fi name.');
+}
+
+/* ---------- terminal and file sending (Windows only) ---------- */
+let term; // kept while other pages are open, so a running command goes on
+function dropTerminal() { if (term) { term.view.dispose(); term = null; Bridge.call('shell-close').catch(() => {}); } }
+async function makeTerminal(box) {
+	if (!document.querySelector('link[href="xterm/xterm.css"]')) document.head.append(h('link', { rel: 'stylesheet', href: 'xterm/xterm.css' }));
+	const [{ Terminal }, { FitAddon }] = await Promise.all([import('./xterm/xterm.js'), import('./xterm/addon-fit.js')]);
+	if (term || !S.connected) return;
+	const view = new Terminal({ fontFamily: '"Cascadia Mono",Consolas,monospace', fontSize: 14, cursorBlink: true, scrollback: 5000, allowTransparency: true, theme: { background: '#0a0e18', foreground: '#e8ecf5', cursor: '#5fb0ff', selectionBackground: '#2c5c93' } });
+	const fit = new FitAddon(), mine = term = { view, fit, el: h('div', { class: 'xt' }), open: false };
+	view.loadAddon(fit); box.append(mine.el); view.open(mine.el); fit.fit();
+	mine.start = async () => {
+		if (mine.open) return;
+		mine.open = true;
+		try { await Bridge.call('shell-open', { cols: view.cols, rows: view.rows }); }
+		catch (e) { mine.open = false; view.write('\r\n' + t(e.message) + '\r\n' + t('Press Enter to open the terminal again.') + '\r\n'); }
+	};
+	view.onData(text => { if (mine.open) Bridge.call('shell-write', { text }).catch(() => {}); else if (text === '\r') mine.start(); });
+	view.onResize(({ cols, rows }) => { if (mine.open) Bridge.call('shell-size', { cols, rows }).catch(() => {}); });
+	// Ctrl+C copies while text is selected and interrupts otherwise, as in Windows Terminal.
+	view.attachCustomKeyEventHandler(e => {
+		if (e.type !== 'keydown' || !e.ctrlKey || e.altKey) return true;
+		if (e.code === 'KeyC' && (e.shiftKey || view.hasSelection())) { document.execCommand('copy'); view.clearSelection(); e.preventDefault(); return false; }
+		return e.code !== 'KeyV';
+	});
+	new ResizeObserver(() => { if (mine.el.offsetWidth) fit.fit(); }).observe(mine.el);
+	mine.start(); view.focus();
+}
+Bridge.on('shell', m => {
+	if (!term) return;
+	if (m.ended) { term.open = false; term.view.write('\r\n\x1b[90m' + t('The terminal was closed.') + ' ' + t('Press Enter to open the terminal again.') + '\x1b[0m\r\n'); return; }
+	term.view.write(Uint8Array.from(atob(m.data), c => c.charCodeAt(0)), () => Bridge.call('shell-drawn').catch(() => {}));
+});
+
+const sends = []; // newest first; stays while other pages are open
+let sending = false;
+async function sendFiles(files, folder) {
+	if (!files.length) return;
+	if (!folder.startsWith('/')) return toast(t('The folder on the router must start with /.'), true);
+	for (const f of files) sends.unshift({ ...f, folder, state: 'waiting', sent: 0 });
+	drawSends();
+	if (sending) return;
+	sending = true;
+	for (let f; (f = sends.filter(x => x.state === 'waiting').pop());) {
+		f.state = 'sending'; drawSends();
+		try {
+			let done = await Bridge.call('file-send', { file: f.file, folder: f.folder });
+			if (done === 'exists') done = await ask(t('Replace the file?'), f.name + ' — ' + t('This file is already in that folder on the router.'), t('Replace'), true) ? await Bridge.call('file-send', { file: f.file, folder: f.folder, replace: true }) : '';
+			f.state = done ? 'done' : 'skipped'; f.path = done;
+		} catch (e) { f.state = 'failed'; f.error = e.message; if (e.lost) lost(); }
+		drawSends();
+	}
+	sending = false;
+}
+Bridge.on('sending', m => { const f = sends.find(x => x.file === m.file && x.state === 'sending'); if (f) { f.sent = m.sent; if (f.bar) { f.bar.style.transform = 'scaleX(' + (f.size ? f.sent / f.size : 1) + ')'; f.label.textContent = size(f.sent) + ' / ' + size(f.size); } } });
+function drawSends() {
+	const list = document.querySelector('.sends');
+	if (!list) return;
+	list.hidden = !sends.length;
+	fill(list, sends.slice(0, 20).map(f => {
+		const words = { waiting: 'Waiting', done: 'Sent', skipped: 'Not replaced' }[f.state];
+		f.label = h('small', {}, f.state === 'sending' ? ltr(size(f.sent) + ' / ' + size(f.size)) : f.state === 'failed' ? h('span', { class: 'bad' }, t(f.error)) : [h('span', { class: f.state === 'done' ? 'ok' : '' }, t(words)), f.path ? [' · ', ltr(f.path)] : '']);
+		f.bar = f.state === 'sending' ? h('i') : null;
+		if (f.bar) f.bar.style.transform = 'scaleX(' + (f.size ? f.sent / f.size : 0) + ')';
+		return h('div', { class: 'item' }, h('div', { class: 'dev' }, h('strong', {}, ltr(f.name)), f.label, f.bar ? h('div', { class: 'bar' }, f.bar) : ''), f.state === 'sending' ? h('button', { class: 'btn small more', type: 'button', onclick: () => Bridge.call('file-cancel') }, t('Cancel')) : '');
+	}));
+}
+VIEWS.terminal = () => {
+	const folder = h('input', { value: pref.get('folder') || '/tmp', dir: 'ltr', autocomplete: 'off', spellcheck: 'false', 'aria-label': t('Folder on the router'), onchange: () => pref.set('folder', folder.value.trim()) });
+	const box = h('div', { class: 'xtbox', dir: 'ltr' }), send = files => sendFiles(files, folder.value.trim());
+	const el = h('div', { class: 'stack termpage' }, head(t('Terminal'), t('Commands run on the router with full access.'), S.plain ? [langButton(), h('button', { class: 'btn small danger', type: 'button', onclick: leave }, t('Disconnect'))] : ''),
+		S.plain ? h('p', { class: 'note pad' }, t('This router does not have RayWRT, so only the terminal and file sending are available.')) : '', box,
+		h('section', { class: 'card stack sendbox' }, h('div', { class: 'sendrow' }, h('label', {}, t('Send files to this folder on the router'), folder), h('button', { class: 'btn main', type: 'button', onclick: async () => { try { send(await Bridge.call('files-pick')); } catch (e) { toast(t(e.message), true); } } }, t('Choose files'))),
+			h('p', { class: 'note' }, t('You can also drop files from Windows here. Files in /tmp are gone after a restart.')), h('div', { class: 'list sends', hidden: true })));
+	const over = e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add('drop'); } };
+	el.addEventListener('dragenter', over); el.addEventListener('dragover', over);
+	el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drop'); });
+	el.addEventListener('drop', async e => { e.preventDefault(); el.classList.remove('drop'); const files = [...e.dataTransfer.files]; if (!files.length) return; const got = await Bridge.files(files); if (got.length < files.length) toast(t('Folders cannot be sent. Choose the files inside.'), true); send(got); });
+	requestAnimationFrame(() => { drawSends(); if (term) { box.append(term.el); term.fit.fit(); term.view.focus(); } else makeTerminal(box).catch(e => toast(e.message, true)); });
+	return { el };
+};
+// A file dropped anywhere else must not open in the window.
+for (const kind of ['dragover', 'drop']) window.addEventListener(kind, e => { if (!e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
+
+/* ---------- app updates (Windows only) ---------- */
+let updateCard;
+async function checkUpdate(asked) {
+	const u = await Bridge.call('update-check');
+	if (!u || (!asked && pref.get('later') === u.version + ' ' + new Date().toDateString())) return u;
+	const fresh = !updateCard || updateCard.version !== u.version;
+	if (fresh) showUpdate(u);
+	if (fresh && !asked) Bridge.call('update-notify', { title: t('RayWRT update'), text: t('A new version is ready to install:') + ' ' + u.version }).catch(() => {});
+	return u;
+}
+function showUpdate(u) {
+	updateCard?.el.remove();
+	const text = h('p', { class: 'note' }, u.install ? t('The app closes, updates and opens again by itself.') : t('This copy was not installed with the installer. Get the new version from GitHub.')), bar = h('i'), track = h('div', { class: 'bar', hidden: true }, bar);
+	const hide = () => { updateCard.el.remove(); updateCard = null; };
+	const later = h('button', { class: 'btn small', type: 'button', onclick: () => { pref.set('later', u.version + ' ' + new Date().toDateString()); hide(); } }, t('Later'));
+	const go = h('button', { class: 'btn small main', type: 'button', onclick: async () => {
+		if (!u.install) { Bridge.call('open', { url: 'https://github.com/Heygoodbye/RayWRT/releases/tag/v' + u.version }).catch(e => toast(t(e.message), true)); return; }
+		if (sending || S.busy) return toast(t('Wait until the current task is finished.'), true);
+		go.disabled = later.disabled = true; track.hidden = false; text.className = 'note'; text.textContent = t('Downloading the update…');
+		try { await Bridge.call('update-install'); text.textContent = t('Installing…'); }
+		catch (e) { go.disabled = later.disabled = false; track.hidden = true; text.className = 'bad'; text.textContent = t(e.message); }
+	} }, u.install ? t('Update now') : t('Open GitHub'));
+	updateCard = { version: u.version, bar, el: h('div', { class: 'update glass', role: 'status' }, h('strong', {}, t('New version') + ' ', ltr(u.version)), text, track, h('div', { class: 'acts' }, go, later)) };
+	document.body.append(updateCard.el);
+}
+Bridge.on('updating', m => { if (updateCard) updateCard.bar.style.transform = 'scaleX(' + m.percent / 100 + ')'; });
+async function watchUpdates() { for (;;) { await checkUpdate(false).catch(() => {}); await wait(3 * 3600 * 1000); } }
 
 /* ---------- window frame (Windows only) ---------- */
 let titleButtons;
@@ -459,7 +631,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { S.
 setLang(pref.get('lang') || (/^fa\b/i.test(navigator.language) ? 'fa' : 'en'));
 applyTheme();
 login();
-Bridge.call('hello').then(m => { S.version = m.version; if (m.frame) titlebar(); }).catch(() => {});
+Bridge.call('hello').then(m => { S.version = m.version; S.native = m; if (m.frame) titlebar(); if (m.updates) watchUpdates(); }).catch(() => {});
 
 // Android's back button: close a dialog, then go home, then leave the app.
 window.RayWRTBack = () => {

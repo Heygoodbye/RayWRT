@@ -25,6 +25,8 @@ const Bridge = (() => {
 			.then(r => r.json()).then(receive, e => receive({ id: m.id, ok: false, error: String(e), lost: true }));
 	}
 	return {
+		// Files dropped on the window: only the Windows shell can turn them into real files.
+		files(list) { return new Promise((resolve, reject) => { const id = next++; waiting.set(id, { resolve, reject }); shell.postMessageWithAdditionalObjects({ id, method: 'files-dropped', args: {} }, list); }); },
 		on(event, fn) { listeners[event] = fn; },
 		call(method, args = {}) {
 			return new Promise((resolve, reject) => {

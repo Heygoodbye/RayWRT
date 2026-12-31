@@ -21,12 +21,17 @@ public partial class MainWindow : Window
     static readonly Dictionary<string, string> Files = Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.StartsWith("ui/")).ToDictionary(n => n[3..].Replace('\\', '/'));
     readonly RouterClient router = new();
     readonly Dictionary<string, string> fingerprints = LoadFingerprints();
+    readonly Updater updater = new(Path.Combine(Data, "update"));
+    // Files the user picked or dropped; the page only knows their numbers.
+    readonly Dictionary<int, string> chosen = new();
+    CancellationTokenSource? sending;
     TaskCompletionSource<bool>? trusting;
     (string host, string user, string password)? login; // kept in memory only, for reconnecting
 
     public MainWindow()
     {
         InitializeComponent();
+        Updater.Clean(Path.Combine(Data, "update"));
         SourceInitialized += (_, _) => Dark(true);
         Loaded += async (_, _) => await Start();
         Closed += (_, _) => router.Close();
@@ -51,7 +56,7 @@ public partial class MainWindow : Window
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) core.Reload(); };
-        core.WebMessageReceived += async (_, e) => { if (e.Source.StartsWith(Origin, StringComparison.Ordinal)) await Receive(e.WebMessageAsJson); };
+        core.WebMessageReceived += async (_, e) => { if (e.Source.StartsWith(Origin, StringComparison.Ordinal)) await Receive(e.WebMessageAsJson, e.AdditionalObjects); };
         core.Navigate(Origin + "index.html");
     }
 
@@ -67,11 +72,12 @@ public partial class MainWindow : Window
 
     void Send(JsonObject message) => Dispatcher.InvokeAsync(() => { try { Web.CoreWebView2?.PostWebMessageAsJson(message.ToJsonString()); } catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException) { /* closing */ } });
 
-    async Task Receive(string json)
+    async Task Receive(string json, IReadOnlyList<object>? objects)
     {
         JsonNode m; try { m = JsonNode.Parse(json)!; } catch (JsonException) { return; }
         var answer = new JsonObject { ["id"] = m["id"]?.GetValue<int>() };
-        try { answer["value"] = await Handle((string?)m["method"] ?? "", m["args"]!); answer["ok"] = true; }
+        try { var method = (string?)m["method"] ?? "";
+            answer["value"] = method == "files-dropped" ? Remember((objects ?? []).OfType<CoreWebView2File>().Select(f => f.Path)) : await Handle(method, m["args"]!); answer["ok"] = true; }
         catch (Exception ex) { answer["ok"] = false; answer["lost"] = ex is LostException; answer["error"] = ex.Message; }
         Send(answer);
     }
@@ -81,8 +87,42 @@ public partial class MainWindow : Window
         string Text(string key) => (string?)a[key] ?? "";
         switch (method)
         {
-            case "hello": router.Close(); _ = Dispatcher.InvokeAsync(Fit); return new JsonObject { ["frame"] = true, ["version"] = Assembly.GetExecutingAssembly().GetName().Version!.ToString(3) };
+            case "hello": router.Close(); _ = Dispatcher.InvokeAsync(Fit); return new JsonObject { ["frame"] = true, ["terminal"] = true, ["files"] = true, ["updates"] = true, ["version"] = Assembly.GetExecutingAssembly().GetName().Version!.ToString(3) };
             case "window": Frame(Text("action")); return null;
+            case "shell-open":
+                router.OpenShell(Size(a["cols"], 80), Size(a["rows"], 24), text => Send(new JsonObject { ["event"] = "shell", ["data"] = text }), () => Send(new JsonObject { ["event"] = "shell", ["ended"] = true }));
+                return null;
+            case "shell-write": router.WriteShell(Text("text")); return null;
+            case "shell-drawn": router.DrawnShell(); return null;
+            case "shell-size": var (cols, rows) = (Size(a["cols"], 80), Size(a["rows"], 24)); await Task.Run(() => router.ResizeShell(cols, rows)); return null;
+            case "shell-close": router.CloseShell(); return null;
+            case "files-pick":
+                var kind = Text("kind");
+                var pick = new Microsoft.Win32.OpenFileDialog { Multiselect = kind == "", Title = "RayWRT", Filter = kind switch { "backup" => "OpenWrt backup|*.tar.gz;*.tgz", "firmware" => "OpenWrt firmware|*.bin;*.img;*.itb", _ => "*.*|*.*" } };
+                return pick.ShowDialog(this) == true ? Remember(pick.FileNames) : new JsonArray();
+            case "backup-save":
+                var save = new Microsoft.Win32.SaveFileDialog { Title = "RayWRT", Filter = "OpenWrt backup|*.tar.gz", FileName = $"router-backup-{DateTime.Now:yyyy-MM-dd-HHmm}.tar.gz", AddExtension = false };
+                if (save.ShowDialog(this) != true) return "";
+                await Task.Run(() => router.Download("sysupgrade -k -b -", save.FileName, 120)); return Path.GetFileName(save.FileName);
+            case "file-send":
+                var number = (int)a["file"]!; var file = chosen[number]; var (folder, replace) = (Text("folder"), (bool?)a["replace"] == true);
+                if (sending != null) throw new IOException("Another file is being sent.");
+                var stop = sending = new CancellationTokenSource(); var last = 0L;
+                try
+                {
+                    return await Task.Run(() => router.Upload(file, folder, replace, sent =>
+                    {
+                        if (Environment.TickCount64 - last < 150) return;
+                        last = Environment.TickCount64; Send(new JsonObject { ["event"] = "sending", ["file"] = number, ["sent"] = sent });
+                    }, stop.Token, Text("name") is { Length: > 0 } rename ? rename : null));
+                }
+                finally { sending = null; stop.Dispose(); }
+            case "file-cancel": sending?.Cancel(); return null;
+            case "update-check": return await updater.Check();
+            case "update-notify": if (!IsActive) Notifier.Show(this, Text("title"), Text("text")); return null;
+            case "update-install":
+                await updater.Install(percent => Send(new JsonObject { ["event"] = "updating", ["percent"] = percent }));
+                _ = Dispatcher.InvokeAsync(Close); return null;
             case "theme": Dark((bool)a["dark"]!); return null;
             case "connect":
                 var to = (host: Text("host"), user: Text("user"), password: Text("password"));
@@ -104,6 +144,15 @@ public partial class MainWindow : Window
                 Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); return null;
             default: throw new IOException("Unsupported request.");
         }
+    }
+
+    static uint Size(JsonNode? n, int normal) => (uint)Math.Clamp((int?)n ?? normal, 2, 1000);
+
+    JsonArray Remember(IEnumerable<string> paths)
+    {
+        var list = new JsonArray();
+        foreach (var path in paths.Where(File.Exists)) { chosen[chosen.Count] = path; list.Add(new JsonObject { ["file"] = chosen.Count - 1, ["name"] = Path.GetFileName(path), ["size"] = new FileInfo(path).Length }); }
+        return list;
     }
 
     void Frame(string action)
