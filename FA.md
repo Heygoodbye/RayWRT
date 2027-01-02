@@ -5,12 +5,12 @@
 <h3 align="center">داشبورد روتر و اپ‌های ویندوز و اندروید</h3>
 <p align="center" dir="rtl">یه پنل مدرن با آمار زنده مصرف اینترنت، مدیریت وی‌پی‌ان و مسیریابی مستقیم ایران.<br>روترت رو از پنل وب، ویندوز یا اندروید کنترل کن.</p>
 <p align="center">
-  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1"><img src="https://img.shields.io/badge/release-v1.3.1-29ba79" alt="Release v1.3.1"></a>
+  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/release-v1.4.0-29ba79" alt="Release v1.4.0"></a>
   <img src="https://img.shields.io/badge/OpenWrt-25.12.5-1685c5" alt="OpenWrt 25.12.5">
   <img src="https://img.shields.io/badge/apps-Windows%20%7C%20Android-29ba79" alt="Windows and Android apps">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-697782" alt="Apache 2.0 license"></a>
 </p>
-<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1">📥 دانلود آخرین نسخه</a></p>
+<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0">📥 دانلود آخرین نسخه</a></p>
 <p align="center"><a href="english.md">English</a> · <a href="FA.md">فارسی</a></p>
 
 ---
@@ -23,7 +23,7 @@
 
 ## 🎨 نصب تم روی هر روتری، بدون فلش
 
-**[دانلود تم RayWRT نسخهٔ ۱.۳.۱](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)** · [راهنما](glass/theme/README.md)
+**[دانلود تم RayWRT نسخهٔ ۱.۳.۱](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/raywrt-theme-1.3.1.tar.gz)** · [راهنما](glass/theme/README.md)
 
 <span dir="ltr">OpenWrt 23.05</span> یا جدیدتر با <span dir="ltr">LuCI</span> و <span dir="ltr">firewall4</span> و حدود ۴ مگابایت فضای خالی لازم داره. اول بکاپ بگیر، فایل رو توی <code dir="ltr">/tmp</code> روتر بذار و این رو توی <span dir="ltr">SSH</span> بزن:
 
@@ -36,6 +36,10 @@ cd /tmp && tar xzf raywrt-theme-1.3.1.tar.gz && sh raywrt-theme/install.sh
 </div>
 
 تنظیمات شبکه، وای‌فای، <span dir="ltr">DNS</span> و فایروال عوض نمی‌شن. برای حذف و برگشت فایل‌های قبلی: <code dir="ltr">sh /root/raywrt-theme-backup/install.sh uninstall</code>. وایرگارد، <span dir="ltr">OpenVPN</span>، <span dir="ltr">AmneziaWG</span>، پسوال و ترمینال بستهٔ جدا می‌خوان؛ نصب خودکار پسوال فقط روی <span dir="ltr">OpenWrt 25.12</span> کار می‌کنه. اپ ویندوز ۱.۳.۱ به روتری که فقط همین تم رو داره هم وصل می‌شه.
+
+## 🆕 تغییرات نسخهٔ ۱.۴.۰
+
+حالا از بخش ابزارهای اپ ویندوز می‌تونی DNS کل روتر رو تنظیم کنی. فهرستش ۷۷ سرور ایرانی و چند سرور جهانی داره و آدرس دلخواه هم قبول می‌کنه. «تست همه» از روی خود روتر نشون می‌ده کدوم‌ها جواب می‌دن، چقدر سریعن و کدوم‌ها فیلتر دارن. اگه DNS جدید کار نکنه، قبلی برمی‌گرده. فقط اپ ویندوز عوض شده؛ پنل روتر و تم همون ۱.۳.۱ و اپ اندروید همون ۱.۲ هستن. [توضیحات](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0)
 
 ## 🆕 تغییرات نسخهٔ ۱.۳.۱
 
@@ -163,13 +167,13 @@ cd /tmp && tar xzf raywrt-theme-1.3.1.tar.gz && sh raywrt-theme/install.sh
 
 ## 📥 دانلود
 
-1. [تم RayWRT — هر روتری با <span dir="ltr">OpenWrt 23.05</span> یا جدیدتر](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)
-2. [نصب‌کننده ویندوز ۶۴ بیتی](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/RayWRT-v1.3.1-Windows-x64-Setup.exe)
-3. [آپدیت پنل روتر، RayWRT Glass — فقط <span dir="ltr">Gale</span> که از قبل RayWRT داره](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-glass.tar.gz)
+1. [تم RayWRT — هر روتری با <span dir="ltr">OpenWrt 23.05</span> یا جدیدتر](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/raywrt-theme-1.3.1.tar.gz)
+2. [نصب‌کننده ویندوز ۶۴ بیتی](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/RayWRT-v1.4.0-Windows-x64-Setup.exe)
+3. [آپدیت پنل روتر، RayWRT Glass — فقط <span dir="ltr">Gale</span> که از قبل RayWRT داره](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/raywrt-glass.tar.gz)
 
 فایل‌های نسخه‌های قبلی، از جمله فریمور <span dir="ltr">Gale</span> و اپ اندروید، دیگه برای دانلود نیستن.
 
-توضیحات انتشار و هش <span dir="ltr">SHA256</span>: [نسخهٔ ۱.۳.۱](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1)
+توضیحات انتشار و هش <span dir="ltr">SHA256</span>: [نسخهٔ ۱.۴.۰](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0)
 
 ## 🚀 چطور نصب کنم؟
 
@@ -208,7 +212,7 @@ cd /tmp && tar xzf raywrt-theme-1.3.1.tar.gz && sh raywrt-theme/install.sh
 
 ویندوز از <code dir="ltr">companion/RayWRT.Companion.csproj</code> با <span dir="ltr">SDK</span> مشخص‌شده ساخته می‌شه. برای اندروید هم [راهنما](android/README.md) و <code dir="ltr">android/build.ps1</code> رو ببین؛ اسکریپت ابزارها رو می‌گیره و یه کلید امضای محلی می‌سازه. کلیدها، بکاپ‌ها و کش ساخت وارد <span dir="ltr">Git</span> نمی‌شن.
 
-📥 تم، نصب‌کننده ویندوز و پنل روتر توی [<span dir="ltr">GitHub Releases</span>](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1) هستن و هش <span dir="ltr">SHA256</span> هر فایل کنارشه.
+📥 تم، نصب‌کننده ویندوز و پنل روتر توی [<span dir="ltr">GitHub Releases</span>](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0) هستن و هش <span dir="ltr">SHA256</span> هر فایل کنارشه.
 
 ## 🙏 مجوز و تشکر از پروژه‌های دیگه
 

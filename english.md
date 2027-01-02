@@ -5,12 +5,12 @@
 <h3 align="center">OpenWrt Router Dashboard &amp; Companion Apps</h3>
 <p align="center">A modern LuCI interface with live traffic stats, VPN controls and Iran Direct routing.<br>Manage your router from the web panel, Windows or Android.</p>
 <p align="center">
-  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1"><img src="https://img.shields.io/badge/release-v1.3.1-29ba79" alt="Release v1.3.1"></a>
+  <a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/release-v1.4.0-29ba79" alt="Release v1.4.0"></a>
   <img src="https://img.shields.io/badge/OpenWrt-25.12.5-1685c5" alt="OpenWrt 25.12.5">
   <img src="https://img.shields.io/badge/apps-Windows%20%7C%20Android-29ba79" alt="Windows and Android apps">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-697782" alt="Apache 2.0 license"></a>
 </p>
-<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1">📥 Download the latest release</a></p>
+<p align="center"><a href="https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0">📥 Download the latest release</a></p>
 <p align="center"><a href="english.md">English</a> · <a href="FA.md">فارسی</a></p>
 
 ---
@@ -21,7 +21,7 @@ RayWRT is a dark green LuCI theme, live dashboard, and router tools package, wit
 
 ## 🎨 Install the theme on any router, without flashing
 
-**[Download RayWRT theme 1.3.1](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)** · [Guide / راهنما](glass/theme/README.md)
+**[Download RayWRT theme 1.3.1](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/raywrt-theme-1.3.1.tar.gz)** · [Guide / راهنما](glass/theme/README.md)
 
 It needs OpenWrt 23.05 or newer with LuCI and firewall4, and about 4 MB of free space. Save a backup, copy the file to `/tmp` on the router, and run over SSH:
 
@@ -30,6 +30,10 @@ cd /tmp && tar xzf raywrt-theme-1.3.1.tar.gz && sh raywrt-theme/install.sh
 ```
 
 Network, Wi-Fi, DNS and firewall settings are not changed. To remove it and get the earlier files back: `sh /root/raywrt-theme-backup/install.sh uninstall`. WireGuard, OpenVPN, AmneziaWG, Passwall and the terminal need their own packages; automatic Passwall installation works only on OpenWrt 25.12. The Windows app 1.3.1 also connects to routers that have only this theme.
+
+## 🆕 What’s new in v1.4.0
+
+The Windows app can set the DNS servers for the whole router, under Tools. It has a list of 77 Iranian servers and the big world ones, or you can type your own (IPv4). "Test all" checks every server from the router and shows which ones answer, how fast, and which ones filter sites. If a new DNS does not work, the earlier one returns. Only the Windows app changed; the router panel and theme are still v1.3.1 and Android is still v1.2. [Details](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0)
 
 ## 🆕 What’s new in v1.3.1
 
@@ -149,13 +153,13 @@ These screenshots show the v1.1 Windows app; v1.2 has a new design, the same on 
 
 ## 📥 Downloads
 
-1. [RayWRT theme — any router with OpenWrt 23.05 or newer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-theme-1.3.1.tar.gz)
-2. [Windows x64 installer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/RayWRT-v1.3.1-Windows-x64-Setup.exe)
-3. [Router panel update, RayWRT Glass — only for Gale routers that already have RayWRT](https://github.com/Heygoodbye/RayWRT/releases/download/v1.3.1/raywrt-glass.tar.gz)
+1. [RayWRT theme — any router with OpenWrt 23.05 or newer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/raywrt-theme-1.3.1.tar.gz)
+2. [Windows x64 installer](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/RayWRT-v1.4.0-Windows-x64-Setup.exe)
+3. [Router panel update, RayWRT Glass — only for Gale routers that already have RayWRT](https://github.com/Heygoodbye/RayWRT/releases/download/v1.4.0/raywrt-glass.tar.gz)
 
 The files of older releases, including the Gale firmware image and the Android app, are no longer offered for download.
 
-Release notes and SHA256 checksums: [v1.3.1](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1)
+Release notes and SHA256 checksums: [v1.4.0](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0)
 
 ## 🚀 Installation
 
@@ -165,7 +169,7 @@ If the router does not run OpenWrt yet, install the official image for your mode
 
 ### Windows app
 
-1. Download `RayWRT-v1.3.1-Windows-x64-Setup.exe` and run the installer on Windows x64.
+1. Download `RayWRT-v1.4.0-Windows-x64-Setup.exe` and run the installer on Windows x64.
 2. Open RayWRT, enter your router's LAN address, SSH username (usually `root`), and password, then connect.
 3. Compare the displayed SSH fingerprint with your router's known fingerprint before accepting it. Your computer must be able to reach the router and SSH must be enabled.
 
@@ -192,7 +196,7 @@ The apps control the router; installing an app does not flash firmware or create
 
 Follow [the Gale guide](BUILD_GALE_1.1.0.md) and [portable Linux build guide](release/raywrt-1.1.0-gale/BUILD.md) in Ubuntu/WSL2. Keep pinned OpenWrt/feed revisions and profile `google_wifi`. Expected image: `raywrt-1.1.0-gale-sysupgrade.bin`. Back up before upgrading and follow [Gale recovery preparation](release/raywrt-1.1.0-gale/GALE_RECOVERY.md); verify metadata and SHA256. Fresh stock APs use `RayWRT` on both bands; custom SSIDs are preserved on upgrade.
 
-Build Windows with `companion/RayWRT.Companion.csproj` and its .NET SDK. See [Android instructions](android/README.md) and `android/build.ps1`; the script obtains tools and creates a local signing key. Signing keys, backups, and build caches are excluded from Git. Get the theme, Windows x64 installer and router panel from [GitHub Releases](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.3.1).
+Build Windows with `companion/RayWRT.Companion.csproj` and its .NET SDK. See [Android instructions](android/README.md) and `android/build.ps1`; the script obtains tools and creates a local signing key. Signing keys, backups, and build caches are excluded from Git. Get the theme, Windows x64 installer and router panel from [GitHub Releases](https://github.com/Heygoodbye/RayWRT/releases/tag/v1.4.0).
 
 ## 🙏 License and credits
 

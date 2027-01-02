@@ -431,7 +431,58 @@ async function setPassword() {
 	if (await act(async () => { await exec(SCRIPTS.password, [], { shell: true, input: a.value + '\n' + a.value + '\n' }); await Bridge.call('password', { password: a.value }); S.open = false; }, t('The router password is set.'))) go(S.page);
 }
 const GAMES = { openwrt: 'OpenWrt', wow: 'World of Warcraft', league_euw: 'League of Legends EUW', league_eune: 'League of Legends EUNE', tarkov: 'Escape from Tarkov', wot: 'World of Tanks', fortnite_de: 'Fortnite Germany', fortnite_fr: 'Fortnite France', fortnite_gb: 'Fortnite UK', pubg: 'PUBG' };
+const DNS = [['1.1.1.1 1.0.0.1', 'Cloudflare'], ['8.8.8.8 8.8.4.4', 'Google'], ['9.9.9.9 149.112.112.112', 'Quad9'], ['94.140.14.14 94.140.15.15', 'AdGuard'], ['178.22.122.100 185.51.200.2', 'Shecan']];
+// Iranian servers collected from public lists; many answer only inside their own provider's network.
+const IRAN_DNS = [['Shecan', '178.22.122.100 185.51.200.2'], ['Shecan Pro', '178.22.122.101 185.51.200.1'], ['Electro', '78.157.42.100 78.157.42.101'], ['Begzar', '185.55.226.26 185.55.225.25 185.55.224.24 185.55.226.25'], ['403.online', '10.202.10.202 10.202.10.102'], ['Radar Game', '10.202.10.10 10.202.10.11'], ['HostIran', '172.29.0.100 172.29.2.100'], ['Shelter', '78.157.60.6 78.157.60.242'], ['Level 15', '185.105.238.167 185.105.239.167'], ['DynX', '10.70.95.150 10.70.95.162 193.24.103.1 193.24.103.2'], ['Vanilla', '10.139.177.21 10.139.177.22 10.202.10.100 10.202.10.101'], ['3dns', '77.77.77.77 77.77.77.78'], ['NobarCloud', '78.110.120.200 78.110.120.220'], ['DNS Pro', '87.107.110.109 87.107.110.110 80.244.11.244'], ['Bertina', '193.186.32.32'], ['Derak Cloud', '193.151.128.100 193.151.128.200'], ['Faradadeh', '81.91.144.116'], ['Amirkabir', '185.51.200.4'], ['Pishgaman', '5.202.100.100 5.202.100.101'], ['Toloe Rayaneh', '185.243.50.1 185.243.50.30'], ['Asiatech', '185.98.113.113 185.98.114.114'], ['Fanava', '95.38.15.205'], ['IPM', '194.225.152.10 194.225.152.12 194.225.152.13'], ['Shatel', '85.15.1.14 85.15.1.15 94.182.39.201 94.182.39.228 94.182.39.238'], ['TIC', '2.189.44.44 2.189.1.1 2.188.21.90 2.188.21.100 2.188.21.120 2.188.21.130 2.188.21.131 2.188.21.132 2.188.21.190 2.188.21.230 2.188.21.240'], ['DCI', '217.218.155.155 217.218.127.127'], ['Mokhaberat', '5.200.200.200 217.219.72.194 2.185.239.133 2.185.239.134 2.185.239.135 2.185.239.136 2.185.239.137 2.185.239.138 2.185.239.139']].flatMap(([name, ips]) => ips.split(' ').map(ip => ({ name, ip })));
+function dnsCard() {
+	const ip = () => h('input', { dir: 'ltr', autocomplete: 'off', inputmode: 'decimal', maxlength: 15 }), a = ip(), b = ip(), now = h('p', { class: 'note' }), warn = h('p', { class: 'note warm', hidden: true }, t('Passwall 2 manages DNS while it is on. Turn it off first.'));
+	const own = h('div', { class: 'two', hidden: true }, h('label', {}, t('First server'), a), h('label', {}, t('Second server (optional)'), b));
+	const pick = h('select', { 'aria-label': 'DNS', onchange: () => { own.hidden = pick.value !== 'own'; } }, [['default', t('Router default')], ...DNS.map(([v, n]) => [v, (n === 'AdGuard' ? t('AdGuard, blocks ads') : n === 'Shecan' ? t('Shecan, for sites closed to Iran') : n) + ' — ' + v.split(' ')[0]]), ['own', t('Custom')]].map(([v, l]) => h('option', { value: v }, l)));
+	const valid = v => { const m = v.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/); return m && m.slice(1).every(x => Number(x) < 256 && String(Number(x)) === x) && ![0, 127].includes(Number(m[1])) && Number(m[1]) < 224 && v !== S.host; };
+	let shown;
+	const show = text => {
+		const s = pairs(text); warn.hidden = s.passwall !== '1';
+		fill(now, t('In use now') + ': ', ltr(s.set || s.now || '—'));
+		// Do not change the choice while someone is editing it.
+		if (shown === s.set) return; shown = s.set;
+		pick.value = !s.set ? 'default' : DNS.some(x => x[0] === s.set) ? s.set : 'own'; own.hidden = pick.value !== 'own';
+		if (!own.hidden) [a.value, b.value = ''] = s.set.split(' ');
+	};
+	const tested = {}, chosen = [], rows = h('div', { class: 'list dnslist' }), sum = h('p', { class: 'note' }, t('Choose one or two servers that work, then use them.'));
+	const servers = DNS.filter(x => x[1] !== 'Shecan').flatMap(([v, name]) => v.split(' ').map(ip => ({ name, ip, world: true }))).concat(IRAN_DNS);
+	const use = h('button', { class: 'btn main', type: 'button', hidden: true, onclick: () => apply(chosen.slice()) }, t('Use selected'));
+	const draw = () => {
+		const rank = x => { const r = tested[x.ip]; return !r ? 1e6 : r.ms === '' ? 1e7 : Number(r.ms); };
+		use.hidden = !chosen.length;
+		fill(rows, servers.slice().sort((x, y) => rank(x) - rank(y)).map(x => {
+			const r = tested[x.ip], ok = r && r.ms !== '';
+			return h('div', { class: 'item' }, h('button', { class: 'pick', type: 'button', role: 'checkbox', 'aria-checked': String(chosen.includes(x.ip)), onclick: () => { const i = chosen.indexOf(x.ip); if (i >= 0) chosen.splice(i, 1); else { if (chosen.length > 1) chosen.shift(); chosen.push(x.ip); } draw(); } },
+				h('span', {}, h('strong', {}, ltr(x.name + '  ' + x.ip)), h('small', {}, !r ? t('Not tested') : !ok ? h('span', { class: 'bad' }, t('No reply')) : [h('span', { class: Number(r.ms) < 100 ? 'ok' : 'warm' }, t('Works') + ' ', ltr(r.ms + ' ms')), ' · ', t('Ping') + ' ', r.ping ? ltr(Math.round(r.ping) + ' ms') : t('closed'), r.filtered ? [' · ', h('span', { class: 'warm' }, t('Filtered'))] : '']))));
+		}));
+	};
+	const testAll = () => act(async () => {
+		for (const k in tested) delete tested[k];
+		const left = servers.map(x => x.ip), total = left.length;
+		while (left.length) {
+			fill(sum, t('Testing…') + ' ', ltr((total - left.length) + ' / ' + total));
+			for (const l of (await exec(SCRIPTS.testDns, left.splice(0, 16), { timeout: 40 })).trim().split('\n')) { const [ip, ms, filtered, ping] = l.split('|'); if (ping !== undefined) tested[ip] = { ms, filtered, ping }; }
+			draw(); rows.querySelectorAll('button').forEach(b => { b.disabled = true; });
+		}
+		fill(sum, t('Working now') + ': ', ltr(servers.filter(x => tested[x.ip] && tested[x.ip].ms !== '').length + ' / ' + total));
+	}, false);
+	draw();
+	const list = h('section', { class: 'card stack', hidden: true }, h('h2', {}, t('Iranian and world DNS servers')), sum, h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: testAll }, t('Test all')), use), rows, h('p', { class: 'note' }, t('“Filtered” means blocked sites do not open with that server, even when the VPN is on. Some servers only answer inside their own provider.')));
+	const apply = servers => act(async () => { toast(t('Testing and saving the DNS…')); await exec(SCRIPTS.setDns, servers, { timeout: 60 }); }, t('DNS is set for the whole network.'));
+	const save = e => {
+		e.preventDefault();
+		const wanted = pick.value === 'own' ? [a.value.trim(), b.value.trim()].filter((x, i, all) => x && all.indexOf(x) === i) : pick.value.split(' ');
+		if (pick.value === 'own' && (!wanted.length || !wanted.every(valid))) return toast(t('Enter a DNS address such as 1.1.1.1.'), true);
+		apply(wanted);
+	};
+	return { read: { script: SCRIPTS.dns, every: 30, show }, el: h('div', { class: 'stack' }, h('form', { class: 'card form', onsubmit: save }, h('h2', {}, 'DNS'), h('p', { class: 'note' }, t('Used by every device on the router, except devices or browsers with their own DNS.')), now, warn, pick, own, h('div', { class: 'acts' }, h('button', { class: 'btn main' }, t('Save')), h('button', { class: 'btn', type: 'button', onclick: () => { list.hidden = !list.hidden; } }, t('Server list and test')))), list) };
+}
 VIEWS.tools = () => {
+	const dns = dnsCard();
 	const results = h('div', { class: 'list' }), log = h('pre', { class: 'log tall', hidden: true });
 	const ping = () => act(async () => {
 		fill(results, h('p', { class: 'note' }, t('Testing 15 servers…')));
@@ -442,8 +493,8 @@ VIEWS.tools = () => {
 	const theme = h('select', { 'aria-label': t('Appearance'), onchange: () => { pref.set('theme', theme.value); applyTheme(); } }, [['', 'Same as device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, selected: v === (pref.get('theme') || '') }, t(l))));
 	const logButton = h('button', { class: 'btn', type: 'button', onclick: async () => { if (!log.hidden) { log.hidden = true; logButton.textContent = t('Show log'); return; } try { log.textContent = await exec(SCRIPTS.log); log.hidden = false; log.scrollTop = log.scrollHeight; logButton.textContent = t('Hide log'); } catch (e) { toast(t(e.message), true); } } }, t('Show log'));
 	const web = 'http://' + (S.host.includes(':') ? '[' + S.host + ']' : S.host) + '/', b = S.board;
-	return { el: h('div', { class: 'stack' }, head(t('Tools')), h('div', { class: 'cols' },
-		h('section', { class: 'card stack' }, h('h2', {}, t('Game server ping')), h('p', { class: 'note' }, t('Measured from the router, through the VPN you use now.')), h('div', { class: 'acts' }, h('button', { class: 'btn main', type: 'button', onclick: ping }, t('Run test'))), results),
+	return { reads: [dns.read], el: h('div', { class: 'stack' }, head(t('Tools')), h('div', { class: 'cols' },
+		h('div', { class: 'stack' }, h('section', { class: 'card stack' }, h('h2', {}, t('Game server ping')), h('p', { class: 'note' }, t('Measured from the router, through the VPN you use now.')), h('div', { class: 'acts' }, h('button', { class: 'btn main', type: 'button', onclick: ping }, t('Run test'))), results), dns.el),
 		h('div', { class: 'stack' }, h('section', { class: 'card stack' }, h('h2', {}, t('Restart')), h('div', { class: 'acts' }, restart('Restart Wi-Fi', 'All Wi-Fi devices disconnect for a few seconds.', SCRIPTS.restartWifi, 'Wi-Fi is restarting.'), restart('Restart internet', 'The internet is off for a few seconds.', SCRIPTS.restartWan, 'The internet connection was restarted.'), restart('Restart router', 'Everything disconnects for about two minutes.', SCRIPTS.reboot, 'The router is restarting.'))),
 			h('section', { class: 'card stack' }, h('h2', {}, t('Router')), h('div', { class: 'facts' }, [['Model', b.model], ['System', (b.release || {}).description], ['Address', S.host]].map(([k, v]) => h('div', {}, h('span', {}, t(k)), h('strong', {}, ltr(v || '—'))))), h('div', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: () => Bridge.call('open', { url: web }) }, t('Open web panel')), h('button', { class: 'btn', type: 'button', onclick: setPassword }, t('Router password')), h('button', { class: 'btn danger', type: 'button', onclick: leave }, t('Disconnect')))),
 			h('section', { class: 'card stack' }, h('h2', {}, t('Backup and firmware')), S.native.files ? h('p', { class: 'note' }, t('A backup contains your passwords and VPN keys. Keep it private.')) : '', h('div', { class: 'acts' },

@@ -50,6 +50,60 @@ echo @@usage; /usr/libexec/raywrt-device-usage-control live 2>/dev/null
 echo @@neigh; ip -4 neigh show dev br-lan 2>/dev/null
 echo @@blocked; [ ! -x /usr/libexec/raywrt-device-block ] || /usr/libexec/raywrt-device-block list
 true`,
+	dns: String.raw`echo "set=$(uci -q get raywrt.dns.servers)"
+echo "now=$(sed -n 's/^nameserver //p' /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null | awk '!x[$0]++' | tr '\n' ' ')"
+echo "passwall=$(uci -q get 'passwall2.@global[0].enabled')"`,
+	// dnsmasq answers every device on the network, so the servers go there instead
+	// of into one connection; WAN and VPN then use the same ones.
+	setDns: String.raw`d='dhcp.@dnsmasq[0]'; fail() { echo "$1" >&2; exit 1; }
+uci -q get "$d" >/dev/null || fail 'The DNS service was not found on this router.'
+[ "$(uci -q get 'passwall2.@global[0].enabled')" != 1 ] || fail 'Passwall 2 manages DNS while it is on. Turn it off first.'
+[ -z "$(uci -q changes dhcp)$(uci -q changes raywrt)" ] || fail 'There are unsaved changes in the web panel. Save or discard them first.'
+if [ "$1" != default ]; then
+  ok=$(for s in "$@"; do (nslookup www.google.com "$s" >/dev/null 2>&1 && echo ok) & done; wait)
+  [ -n "$ok" ] || fail 'These DNS servers did not answer. Nothing was changed.'
+fi
+cp /etc/config/dhcp /tmp/raywrt-dhcp.old && cp /etc/config/raywrt /tmp/raywrt-raywrt.old || fail 'Could not save the current settings.'
+chmod 600 /tmp/raywrt-dhcp.old /tmp/raywrt-raywrt.old
+# Entries such as /lan/192.168.1.2 belong to single domains and stay.
+plain=$(for s in $(uci -q get "$d.server"); do case "$s" in /*) ;; *) echo "$s";; esac; done)
+if [ -z "$(uci -q get raywrt.dns)" ]; then
+  uci set raywrt.dns=dns
+  for o in noresolv localuse; do v=$(uci -q get "$d.$o") && uci set "raywrt.dns.old_$o=$v"; done
+  for s in $plain; do uci add_list "raywrt.dns.old_server=$s"; done
+fi
+for s in $plain; do uci del_list "$d.server=$s"; done
+uci -q delete "$d.noresolv"; uci -q delete "$d.localuse"
+if [ "$1" = default ]; then
+  for o in noresolv localuse; do v=$(uci -q get "raywrt.dns.old_$o") && uci set "$d.$o=$v"; done
+  for s in $(uci -q get raywrt.dns.old_server); do uci add_list "$d.server=$s"; done
+  uci -q delete raywrt.dns
+else
+  for s in "$@"; do uci add_list "$d.server=$s"; done
+  uci set "$d.noresolv=1"; uci set "$d.localuse=1"; uci set "raywrt.dns.servers=$*"
+fi
+uci commit dhcp; uci commit raywrt; /etc/init.d/dnsmasq restart >/dev/null 2>&1
+n=0; good=; while [ $n -lt 6 ]; do sleep 1; nslookup www.google.com 127.0.0.1 >/dev/null 2>&1 && { good=1; break; }; n=$((n+1)); done
+if [ -z "$good" ] && [ "$1" != default ]; then
+  cp /tmp/raywrt-dhcp.old /etc/config/dhcp; cp /tmp/raywrt-raywrt.old /etc/config/raywrt; /etc/init.d/dnsmasq restart >/dev/null 2>&1
+fi
+rm -f /tmp/raywrt-dhcp.old /tmp/raywrt-raywrt.old
+[ -n "$good" ] || [ "$1" = default ] || fail 'The new DNS did not work, so the previous one is back.'`,
+	// Tests every given server at once: a real lookup (best of two), whether blocked
+	// sites get the filtering page, and a ping. Prints ip|answer ms|filtered|ping ms.
+	testDns: String.raw`now() { read -r u x </proc/uptime; echo "$u" | awk '{ print int($1 * 1000) }'; }
+look() { nslookup "$1" "$2" 2>/dev/null & p=$!; (sleep 3; kill $p) >/dev/null 2>&1 & k=$!; wait $p 2>/dev/null; kill $k 2>/dev/null; }
+addr() { awk '/^Name:/ { n = 1 } n && /^Address/ && match($0, /[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+/) { print substr($0, RSTART, RLENGTH); exit }'; }
+one() {
+  f=/tmp/raywrt-dnstest.$$.$1; ping -c 3 -W 1 "$1" >"$f" 2>/dev/null & g=$!; best=; filtered=
+  for i in 1 2; do
+    a=$(now); r=$(look www.google.com "$1" | addr); b=$(now)
+    case "$r" in ''|0.*|10.*|127.*) ;; *) d=$((b-a)); [ -n "$best" ] && [ "$best" -le "$d" ] || best=$d;; esac
+  done
+  [ -z "$best" ] || case "$(look www.youtube.com "$1" | addr)" in 10.*|0.*|127.*) filtered=1;; esac
+  wait $g 2>/dev/null; echo "$1|$best|$filtered|$(sed -n 's/.*min\/avg\/max[^=]*= [0-9.]*\/\([0-9.]*\)\/.*/\1/p' "$f")"; rm -f "$f"
+}
+for s in "$@"; do one "$s" & done; wait`,
 	log: 'logread | tail -n 250',
 	ping: LIB + 'raywrt-diagnostics run',
 	// Reads an uploaded backup without unpacking it. Radio paths differ between router models.

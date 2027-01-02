@@ -1,6 +1,6 @@
-# RayWRT 1.3.1 for Windows
+# RayWRT 1.4.0 for Windows
 
-Install `RayWRT-v1.3.1-Windows-x64-Setup.exe`, or run `RayWRT.exe` directly. .NET is included. Windows 11 already has the WebView2 runtime the app needs; on Windows 10 the app links to it if it is missing.
+Install `RayWRT-v1.4.0-Windows-x64-Setup.exe`, or run `RayWRT.exe` directly. .NET is included. Windows 11 already has the WebView2 runtime the app needs; on Windows 10 the app links to it if it is missing.
 
 What it does:
 
@@ -17,7 +17,7 @@ Settings are kept in `%LOCALAPPDATA%\RayWRT`. Fingerprints saved by version 1.1 
 
 The interface is shared by both apps and lives in [`app/ui`](../app/ui). `node app/dev/check.mjs` checks it, and `node app/dev/server.mjs root@192.168.1.1` shows it in a browser, read-only.
 
-Build: `dotnet publish companion/RayWRT.Companion.csproj -c Release -o companion/releases/final-v1.3.1-release`, then `makensis companion/installer/RayWRT.nsi`.
+Build: `dotnet publish companion/RayWRT.Companion.csproj -c Release -o companion/releases/final-v1.4.0-release`, then `makensis companion/installer/RayWRT.nsi`.
 
 ## New in 1.3.0
 
@@ -30,3 +30,7 @@ Build: `dotnet publish companion/RayWRT.Companion.csproj -c Release -o companion
 
 - A VPN that is still connecting can be stopped: use "Stop and turn off" or choose OFF. It needs the router panel from the same release.
 - The app also works when RayWRT was installed on a plain OpenWrt image.
+
+## New in 1.4.0
+
+- Choose the DNS servers for the whole network under Tools, from a list of 77 Iranian servers and the big world ones. One button tests them all from the router and sorts them by speed. They are tested first, and the earlier ones return if the new ones do not work.
